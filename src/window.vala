@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 using Singularity.Remote;
 
@@ -397,7 +397,7 @@ namespace Singularity.Apps.Machines {
         }
 
         public void report (string title, Error e) {
-            var dlg = new ConfirmDialog.message ((Gtk.Application) application, title, "dialog-error", e.message);
+            var dlg = new ConfirmDialog.message ((Sit.Application) application, title, "dialog-error", e.message);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.present ();
@@ -613,7 +613,7 @@ namespace Singularity.Apps.Machines {
         }
 
         public void confirm_delete (Machine m) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Delete %s?").printf (m.title ()), "user-trash-full",
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Delete %s?").printf (m.title ()), "user-trash-full",
                 _("The machine, its disk and its snapshots are removed. This cannot be undone."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;

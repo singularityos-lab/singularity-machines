@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Machines {
 
@@ -159,7 +159,7 @@ namespace Singularity.Apps.Machines {
             });
         }
 
-        public void release_window (Gtk.Window w) {
+        public void release_window (Sit.Window w) {
             var mw = w as MachinesWindow;
             if (mw == null) return;
             mw.tear_down ();
@@ -177,15 +177,15 @@ namespace Singularity.Apps.Machines {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is MachinesWindow) ? "machines" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((MachinesWindow) w).save_migration ();
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "machines") return null;
             if (window != null) window.destroy ();
             var w = new MachinesWindow (this);

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Machines {
@@ -282,7 +282,7 @@ namespace Singularity.Apps.Machines {
         private void confirm_restore (SnapshotInfo s) {
             var m = machine;
             if (m == null) return;
-            var dlg = new ConfirmDialog ((Gtk.Application) window.application, _("Restore %s?").printf (s.name), "dev.sinty.machines-snapshot",
+            var dlg = new ConfirmDialog ((Sit.Application) window.application, _("Restore %s?").printf (s.name), "dev.sinty.machines-snapshot",
                 _("The machine goes back to how it was when the snapshot was taken. Changes made since then are lost."), _("Restore"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = window;
             dlg.modal = true;
