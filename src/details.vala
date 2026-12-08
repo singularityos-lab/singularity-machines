@@ -100,11 +100,11 @@ namespace Singularity.Apps.Machines {
             sharing.add_row (share_row);
             content.append (sharing);
 
-            var usb = new PreferencesGroup (_("USB Devices"), alive ? _("Devices you turn on here are taken away from this computer while the machine uses them.") : _("Start the machine to give it a USB device."));
+            var usb = new PreferencesGroup (_("USB Devices"), alive ? _("Devices turned on here are unavailable to this computer while the machine uses them.") : _("Start the machine to give it a USB device."));
             var devices = UsbDevice.list (manager.host.usb_root);
             foreach (var d in devices) {
                 bool on = c.attached_usb.contains (d.qdev_id ());
-                var row = new SwitchRow (d.label, d.writable ? "%s:%s".printf (d.vendor_id, d.product_id) : _("You do not have permission to use this device"), on);
+                var row = new SwitchRow (d.label, d.writable ? "%s:%s".printf (d.vendor_id, d.product_id) : _("No permission to use this device"), on);
                 row.sensitive = alive && d.writable;
                 row.switch_btn.notify["active"].connect (() => {
                     if (busy || row.active == c.attached_usb.contains (d.qdev_id ())) return;
@@ -208,7 +208,7 @@ namespace Singularity.Apps.Machines {
             empty.is_section = true;
             empty.app_icon_name = "dev.sinty.machines-snapshot";
             empty.title = _("Snapshots");
-            empty.subtitle = _("A snapshot keeps the disk and, while the machine runs, everything that is open. Go back to it whenever you want.");
+            empty.subtitle = _("Saves the disk and, while running, the open state.");
             empty.add_action ("dev.sinty.machines-snapshot", _("Take a Snapshot"), _("Save the machine as it is now"), () => take ());
             stack.add_named (empty, "empty");
             list_box = new Box (Orientation.VERTICAL, 18);
@@ -232,7 +232,7 @@ namespace Singularity.Apps.Machines {
             var m = machine;
             if (m == null) return;
             stack.visible_child_name = m.snapshots.size == 0 ? "empty" : "list";
-            var group = new PreferencesGroup (_("Snapshots of %s").printf (m.title ()), _("Restoring a snapshot replaces the current state of the machine."));
+            var group = new PreferencesGroup (_("Snapshots of %s").printf (m.title ()), _("Replaces the current machine state."));
             var sorted = new Gee.ArrayList<SnapshotInfo> ();
             sorted.add_all (m.snapshots);
             sorted.sort ((a, b) => a.created > b.created ? -1 : (a.created < b.created ? 1 : 0));
@@ -273,7 +273,7 @@ namespace Singularity.Apps.Machines {
                     manager.store.put (m);
                     window.add_toast (new Toast (_("Snapshot saved")));
                 } catch (Error e) {
-                    window.report (_("Could Not Take a Snapshot"), e);
+                    window.report (_("Can't Take a Snapshot"), e);
                 }
                 rebuild ();
             });
@@ -283,7 +283,7 @@ namespace Singularity.Apps.Machines {
             var m = machine;
             if (m == null) return;
             var dlg = new ConfirmDialog ((Gtk.Application) window.application, _("Restore %s?").printf (s.name), "dev.sinty.machines-snapshot",
-                _("The machine goes back to how it was when the snapshot was taken. Changes made since then are lost."), _("Restore"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                _("Changes since the snapshot are lost."), _("Restore"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = window;
             dlg.modal = true;
             dlg.response.connect ((r) => {
@@ -300,7 +300,7 @@ namespace Singularity.Apps.Machines {
                 yield c.revert_snapshot (s.tag);
                 window.add_toast (new Toast (_("%s was restored").printf (s.name)));
             } catch (Error e) {
-                window.report (_("Could Not Restore the Snapshot"), e);
+                window.report (_("Can't Restore the Snapshot"), e);
             }
             working = false;
             rebuild ();
@@ -318,7 +318,7 @@ namespace Singularity.Apps.Machines {
                 m.snapshots.remove (s);
                 manager.store.put (m);
             } catch (Error e) {
-                window.report (_("Could Not Delete the Snapshot"), e);
+                window.report (_("Can't Delete the Snapshot"), e);
             }
             working = false;
             rebuild ();

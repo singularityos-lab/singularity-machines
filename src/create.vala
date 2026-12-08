@@ -51,7 +51,7 @@ namespace Singularity.Apps.Machines {
             group.add_row (disk_row);
             var fw = manager.host.find_firmware ();
             string uefi_hint;
-            if (fw == null) uefi_hint = _("No UEFI firmware was found on this computer");
+            if (fw == null) uefi_hint = _("No UEFI firmware on this computer");
             else if (detection.needs_efi) uefi_hint = _("This system only starts with UEFI");
             else uefi_hint = _("Start with UEFI instead of a classic BIOS");
             uefi_row = new SwitchRow (_("UEFI Firmware"), uefi_hint, fw != null && (detection.prefer_efi || detection.needs_efi || app.settings.get_boolean ("prefer-uefi")));
@@ -59,7 +59,7 @@ namespace Singularity.Apps.Machines {
             group.add_row (uefi_row);
             custom_area.append (group);
 
-            var hint = new Label (manager.host.kvm_available () ? _("Runs with hardware acceleration.") : _("Hardware acceleration is not available, so the machine runs slowly in software emulation."));
+            var hint = new Label (manager.host.kvm_available () ? _("Runs with hardware acceleration.") : _("No hardware acceleration. The machine runs in slow software emulation."));
             hint.add_css_class ("dim-label");
             hint.add_css_class ("caption");
             hint.wrap = true;

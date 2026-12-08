@@ -242,7 +242,7 @@ namespace Singularity.Apps.Machines {
                 else break;
             }
             string dir = Path.build_filename (root, m.id);
-            if (DirUtils.create (dir, 0700) != 0) throw new IOError.FAILED (_("The folder for the machine could not be created."));
+            if (DirUtils.create (dir, 0700) != 0) throw new IOError.FAILED (_("Couldn't create the folder for the machine."));
             m.dir = dir;
             return dir;
         }
