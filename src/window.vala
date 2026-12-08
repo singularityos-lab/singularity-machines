@@ -151,7 +151,7 @@ namespace Singularity.Apps.Machines {
             var wp = new WelcomePage ();
             wp.app_icon_name = "dev.sinty.machines";
             wp.title = _("Machines");
-            wp.subtitle = _("Run other operating systems in a window. Start from an installation image or bring a disk image you already have.");
+            wp.subtitle = _("Run other operating systems from an installation or disk image.");
             wp.add_action ("media-optical", _("New Machine"), _("Install a system from an ISO image"), () => choose_source ());
             wp.add_action ("drive-harddisk", _("Import a Disk Image"), _("Use a QCOW2, raw, VMDK or VDI disk"), () => choose_source (true));
             return wp;
@@ -614,7 +614,7 @@ namespace Singularity.Apps.Machines {
 
         public void confirm_delete (Machine m) {
             var dlg = new ConfirmDialog ((Sit.Application) application, _("Delete %s?").printf (m.title ()), "user-trash-full",
-                _("The machine, its disk and its snapshots are removed. This cannot be undone."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                _("Permanently deletes the machine, its disk and its snapshots."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.response.connect ((r) => {
@@ -696,7 +696,7 @@ namespace Singularity.Apps.Machines {
             try {
                 yield manager.backend_for (m).prepare (m, null);
             } catch (Error e) {
-                if (current == m) show_status (false, _("Could Not Create the Machine"), e.message, false);
+                if (current == m) show_status (false, _("Can't Create the Machine"), e.message, false);
                 return;
             }
             if (c.state == MachineState.OFF) open_machine (m);

@@ -121,7 +121,7 @@ namespace Singularity.Apps.Machines {
                 return kept;
             }
             var fw = host.find_firmware ();
-            if (fw == null) throw new IOError.NOT_FOUND (_("No UEFI firmware was found. Install OVMF or set FirmwareCode in machines.conf."));
+            if (fw == null) throw new IOError.NOT_FOUND (_("No UEFI firmware. Install OVMF or set FirmwareCode in machines.conf."));
             if (fw.vars != "" && !FileUtils.test (m.vars_path (), FileTest.EXISTS)) {
                 yield Tool.run (QemuCommand.vars_args (host.qemu_img_binary () ?? "qemu-img", fw, m.vars_path ()));
             }
@@ -421,7 +421,7 @@ namespace Singularity.Apps.Machines {
 
         public override async void take_snapshot (string tag) throws Error {
             if (qmp != null) {
-                if (shared_mode == SharedMode.VIRTIOFS) throw new IOError.NOT_SUPPORTED (_("A running machine cannot be saved while a folder is shared with it through virtiofs. Shut it down to take a snapshot of the disk."));
+                if (shared_mode == SharedMode.VIRTIOFS) throw new IOError.NOT_SUPPORTED (_("A running machine with a virtiofs shared folder can't be saved. Shut it down to snapshot the disk."));
                 var before = state;
                 string output = yield qmp.hmp ("savevm " + tag);
                 if (before == MachineState.RUNNING && state == MachineState.PAUSED) {
@@ -437,7 +437,7 @@ namespace Singularity.Apps.Machines {
                         yield qmp.hmp ("delvm " + tag);
                     } catch (Error e) {
                     }
-                    throw new IOError.FAILED (output.strip () != "" ? output.strip () : _("The running state of the machine could not be saved."));
+                    throw new IOError.FAILED (output.strip () != "" ? output.strip () : _("Couldn't save the running state of the machine."));
                 }
                 return;
             }
