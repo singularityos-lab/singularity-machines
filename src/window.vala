@@ -104,7 +104,7 @@ namespace Singularity.Apps.Machines {
             add_machine_action ("snapshot", () => quick_snapshot ());
             add_machine_action ("details", () => open_details ());
             add_machine_action ("send-ctrl-alt-del", () => {
-                if (session != null) session.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.Delete });
+                if (session != null) session.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.Delete });
             });
             fit_action = new SimpleAction.stateful ("fit", null, new Variant.boolean (true));
             fit_action.activate.connect (() => toggle_fit ());
@@ -455,14 +455,14 @@ namespace Singularity.Apps.Machines {
             if (session == null) return;
             var s = session;
             var menu = new ContextMenu (anchor);
-            menu.add_item ("Ctrl+Alt+Del", null, () => s.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.Delete }));
-            menu.add_item ("Ctrl+Alt+Backspace", null, () => s.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.BackSpace }));
+            menu.add_item ("Ctrl+Alt+Del", null, () => s.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.Delete }));
+            menu.add_item ("Ctrl+Alt+Backspace", null, () => s.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.BackSpace }));
             for (int i = 1; i <= 3; i++) {
-                uint key = Gdk.Key.F1 + i - 1;
-                menu.add_item ("Ctrl+Alt+F%d".printf (i), null, () => s.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, key }));
+                uint key = Sit.Key.F1 + i - 1;
+                menu.add_item ("Ctrl+Alt+F%d".printf (i), null, () => s.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, key }));
             }
-            menu.add_item (_("Super"), null, () => s.send_combo ({ Gdk.Key.Super_L }));
-            menu.add_item (_("Print Screen"), null, () => s.send_combo ({ Gdk.Key.Print }));
+            menu.add_item (_("Super"), null, () => s.send_combo ({ Sit.Key.Super_L }));
+            menu.add_item (_("Print Screen"), null, () => s.send_combo ({ Sit.Key.Print }));
             menu.closed.connect (() => Idle.add (() => {
                 menu.unparent ();
                 return Source.REMOVE;
@@ -585,7 +585,7 @@ namespace Singularity.Apps.Machines {
         }
 
         private void inhibit_shortcuts (bool on) {
-            var toplevel = get_surface () as Gdk.Toplevel;
+            var toplevel = get_surface () as Sit.Toplevel;
             if (toplevel == null || on == inhibiting) return;
             inhibiting = on;
             if (on) toplevel.inhibit_system_shortcuts (null);

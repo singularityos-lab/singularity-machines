@@ -3,7 +3,7 @@ using Sit;
 namespace Singularity.Apps.Machines {
 
     public class Thumbnail : Widget {
-        private Gdk.Texture? texture;
+        private Sit.Texture? texture;
         public int thumb_width { get; construct; }
         public int thumb_height { get; construct; }
 
@@ -13,7 +13,7 @@ namespace Singularity.Apps.Machines {
 
         public bool load (string path) {
             try {
-                texture = FileUtils.test (path, FileTest.IS_REGULAR) ? Gdk.Texture.from_filename (path) : null;
+                texture = FileUtils.test (path, FileTest.IS_REGULAR) ? Sit.Texture.from_filename (path) : null;
             } catch (Error e) {
                 texture = null;
             }
@@ -32,7 +32,7 @@ namespace Singularity.Apps.Machines {
             double scale = double.max (w / texture.width, h / texture.height);
             double dw = texture.width * scale, dh = texture.height * scale;
             var rect = Graphene.Rect ().init ((float) ((w - dw) / 2), (float) ((h - dh) / 2), (float) dw, (float) dh);
-            snapshot.append_scaled_texture (texture, Gsk.ScalingFilter.TRILINEAR, rect);
+            snapshot.append_scaled_texture (texture, Sit.ScalingFilter.TRILINEAR, rect);
         }
     }
 

@@ -25,7 +25,7 @@ namespace Singularity.Apps.Machines {
 
             var system = new PreferencesGroup (_("System"));
             string os_title = detection.os_name != "" ? detection.os_name : _("Unknown System");
-            var os_row = new ActionRow (os_title, "%s\n%s".printf (Path.get_basename (path), describe (detection)), detection.is_disk_image ? "drive-harddisk" : "media-optical");
+            var os_row = new ActionRow (os_title, "%s\n%s".printf (GLib.Path.get_basename (path), describe (detection)), detection.is_disk_image ? "drive-harddisk" : "media-optical");
             os_row.tooltip_text = detection.volume_id != "" ? _("Disc label: %s").printf (detection.volume_id) : null;
             var change = new Button.with_label (_("Change…"));
             change.valign = Align.CENTER;

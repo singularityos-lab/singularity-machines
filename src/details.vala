@@ -80,7 +80,7 @@ namespace Singularity.Apps.Machines {
             else if (alive && c.shared_mode == SharedMode.VIRTIOFS) share_sub = _("%s, mount it in the system with: mount -t virtiofs shared /mnt").printf (m.shared_folder);
             else if (alive && c.shared_mode == SharedMode.NINEP) share_sub = _("%s, mount it in the system with: mount -t 9p -o trans=virtio shared /mnt").printf (m.shared_folder);
             else share_sub = _("%s, available the next time the machine starts").printf (m.shared_folder);
-            var share_row = new ActionRow (m.shared_folder != "" ? Path.get_basename (m.shared_folder) : _("Folder"), share_sub, "folder");
+            var share_row = new ActionRow (m.shared_folder != "" ? GLib.Path.get_basename (m.shared_folder) : _("Folder"), share_sub, "folder");
             var pick = new Button.with_label (m.shared_folder != "" ? _("Change…") : _("Choose…"));
             pick.valign = Align.CENTER;
             pick.sensitive = !alive;
@@ -117,7 +117,7 @@ namespace Singularity.Apps.Machines {
 
             if (m.install_media != "") {
                 var media = new PreferencesGroup (_("Installation Image"));
-                var row = new ActionRow (Path.get_basename (m.install_media), _("Remove it once the system is installed on the disk"), "media-optical");
+                var row = new ActionRow (GLib.Path.get_basename (m.install_media), _("Remove it once the system is installed on the disk"), "media-optical");
                 var eject = new Button.with_label (_("Remove"));
                 eject.valign = Align.CENTER;
                 eject.clicked.connect (() => {
