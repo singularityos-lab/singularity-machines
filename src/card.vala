@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Machines {
 
@@ -26,7 +26,7 @@ namespace Singularity.Apps.Machines {
             minimum_baseline = natural_baseline = -1;
         }
 
-        protected override void snapshot (Gtk.Snapshot snapshot) {
+        protected override void snapshot (Sit.Snapshot snapshot) {
             if (texture == null) return;
             double w = get_width (), h = get_height ();
             double scale = double.max (w / texture.width, h / texture.height);
