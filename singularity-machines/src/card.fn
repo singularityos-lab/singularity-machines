@@ -154,7 +154,7 @@ struct MachineCard implements cells.Handle<MachineCard> {
     }
 
     fn Resources(self) String {
-        const mem = i18n.Fill1(Tr("%d GiB"), format.I32(self.Machine().MemoryMib() / 1024)) if self.Machine().MemoryMib() % 1024 == 0 else i18n.Fill1(Tr("%.1f GiB"), values.Fixed(f64.From(self.Machine().MemoryMib()) / 1024.0, 1))
+        const mem = i18n.Fill1(Tr("%d GiB"), format.I32(self.Machine().MemoryMib() / 1024)) if self.Machine().MemoryMib() % 1024 == 0 else i18n.Fill1(Tr("%.1f GiB"), i18n.FormatFixed(f64.From(self.Machine().MemoryMib()) / 1024.0, 1))
         return mem + ", " + i18n.Fill1(i18n.TrNIn("singularity-machines", "%d processor", "%d processors", self.Machine().Cpus()), format.I32(self.Machine().Cpus()))
     }
 
