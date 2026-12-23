@@ -226,7 +226,7 @@ struct QmpClient implements cells.Handle<QmpClient> {
         b.SetMemberName("execute")
         b.AddStringValue(command)
         if !arguments.IsNull() {
-            const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+            var node = jsondoc.NewNode(jsondoc.NodeType.Object)
             node.SetObject(arguments)
             b.SetMemberName("arguments")
             b.AddValue(node)

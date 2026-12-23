@@ -35,6 +35,12 @@ fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
 
 fn NewHandler($run fn() void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
 
+fn sameWidget(left sit.Widget, right sit.Widget) bool {
+    const first = left.Id()
+    const second = right.Id()
+    first.Slot == second.Slot && first.Generation == second.Generation
+}
+
 fn runHandler(call fn() void) void { call() }
 
 fn shownDisplay(display Option<remotedesktop.RemoteDisplay>) remotedesktop.RemoteDisplay {
@@ -245,27 +251,27 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
     fn AddWindowAction(self, name String, handler Handler) void {
         const a = sit.NewSimpleAction(name, .None)
         const handler2 = handler.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($handler2) {
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($handler2) {
+            discard value
             handler2.Call()
-        }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
     }
 
     fn AddMachineAction(self, name String, handler Handler) void {
         const a = sit.NewSimpleAction(name, .None)
         const handler2 = handler.Clone()
-        const chosen = fn(parameter appcore.Variant) void capture($handler2) {
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($handler2) {
+            discard value
             handler2.Call()
-        }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
-        self.MachineActions().Add(a)
+        self.MachineActions().Add($a)
     }
 
     fn BuildWelcome(self) sit.WidgetRef {
         const wp = sinty.NewWelcomePage("", "", "")
-        wp.SetAppIconName("dev.sinty.machines")
+        wp.SetIconName("dev.sinty.machines")
         wp.SetTitle(Tr("Machines"))
         wp.SetSubtitle(Tr("Run other operating systems from an installation or disk image."))
         const owner = self.Clone()
@@ -276,7 +282,7 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         wp.AddAction("drive-harddisk", Tr("Import a Disk Image"), Tr("Use a QCOW2, raw, VMDK or VDI disk"), fn() void capture($owner2) {
             owner2.ChooseSource(true)
         })
-        return wp.AsWidget()
+        return wp.Root.AsWidget()
     }
 
     fn BuildGrid(self) sit.WidgetRef {
@@ -297,7 +303,7 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         const owner = self.Clone()
         discard self.Grid().OnChildActivated(fn(child sit.FlowBoxChild) void capture($owner) {
             for card in owner.Cards().Values().Items() {
-                if card.base().Same(child) {
+                if sameWidget(card.base(), child) {
                     owner.OpenMachine(card.Machine())
                     return
                 }
@@ -654,10 +660,9 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         const what2 = strings.Copy(what)
         const m2 = m.Clone()
         fibers.Start(fn() void capture($owner, $c2, $what2, $m2) {
-            const outcome = owner.ControlAsync(c2, what2)
             var failure Option<values.Fault> = .None
             while true {
-                const done = outcome else fault {
+                const done = owner.ControlAsync(c2, what2) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -748,23 +753,28 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         if self.Session().IsNull() return
         const s = self.Session()
         const menu = sinty.NewContextMenu(anchor)
-        menu.AddItem("Ctrl+Alt+Del", "", fn() void capture(s) {
-            s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
+        const reset = s.Clone()
+        menu.AddItem("Ctrl+Alt+Del", "", fn() void capture($reset) {
+            reset.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
         })
-        menu.AddItem("Ctrl+Alt+Backspace", "", fn() void capture(s) {
-            s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
+        const ended = s.Clone()
+        menu.AddItem("Ctrl+Alt+Backspace", "", fn() void capture($ended) {
+            ended.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
         })
         for i in range(1, 3 + 1, 1) {
             const key = values.SubU32(values.AddU32(sit.KeyF1(), values.UintOfI32(i)), 1)
-            menu.AddItem("Ctrl+Alt+F" + format.I32(i), "", fn() void capture(s, key) {
-                s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), key])
+            const console = s.Clone()
+            menu.AddItem("Ctrl+Alt+F" + format.I32(i), "", fn() void capture($console, key) {
+                console.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), key])
             })
         }
-        menu.AddItem(Tr("Super"), "", fn() void capture(s) {
-            s.Session().SendCombo([sit.KeySuper_L()])
+        const super = s.Clone()
+        menu.AddItem(Tr("Super"), "", fn() void capture($super) {
+            super.Session().SendCombo([sit.KeySuper_L()])
         })
-        menu.AddItem(Tr("Print Screen"), "", fn() void capture(s) {
-            s.Session().SendCombo([sit.KeyPrint()])
+        const printed = s.Clone()
+        menu.AddItem(Tr("Print Screen"), "", fn() void capture($printed) {
+            printed.Session().SendCombo([sit.KeyPrint()])
         })
         discard menu.Popover.OnClosed(fn() void capture(menu) {
             discard sit.AddIdle(200, fn() bool capture(menu) {
@@ -824,10 +834,9 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         const owner = self.Clone()
         const m2 = m.Clone()
         fibers.Start(fn() void capture($c2, $owner, $m2) {
-            const outcome = c2.Start(.None)
             var failure Option<values.Fault> = .None
             while true {
-                const done = outcome else fault {
+                const done = c2.Start(.None) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -946,7 +955,8 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
     }
 
     fn InhibitShortcuts(self, on bool) void {
-        const surface = self.base().Window.GetSurface() else { return }
+        const native = self.base().Window.GetNative() else { return }
+        const surface = native.GetSurface() else { return }
         const toplevel = surface.AsToplevel() else { return }
         if on == self.Inhibiting() return
         self.SetInhibiting(on)
@@ -1064,7 +1074,7 @@ struct MachinesWindow implements cells.Handle<MachinesWindow> {
         discard self.Manager().LoadOsdb()
         const detection = Detect(path, self.Manager().Osdb(), self.Manager().Host().Arch(), self.Manager().Limits())
         const dlg = NewNewMachineDialog(self.App(), self.Manager(), path, detection)
-        dlg.base().Dialog.Window.SetTransientFor(.Some(self.base().Window))
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         dlg.base().Dialog.Window.SetModal(true)
         const owner = self.Clone()
         const detection2 = detection.Clone()
@@ -1292,10 +1302,10 @@ fn NewMachinesWindow(app MachinesApp) MachinesWindow {
     }))
     made.SetFitAction(sit.NewSimpleActionStateful("fit", .None, appcore.VariantBoolean(true).Value()))
     const owner25 = made.Clone()
-    const chosen = fn(parameter appcore.Variant) void capture($owner25) {
+    discard made.FitAction().OnActivate(fn(value Option<gvariant.Variant>) void capture($owner25) {
+        discard value
         owner25.ToggleFit()
-    }
-    discard made.FitAction().OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    })
     values.Must(made.base().Window.AsApplicationWindow()).AddAction(made.FitAction())
     made.MachineActions().Add(made.FitAction())
     const owner26 = made.Clone()

@@ -214,10 +214,9 @@ struct DetailsPage implements cells.Handle<DetailsPage> {
                 const m5 = m6.Clone()
                 const owner6 = owner7.Clone()
                 fibers.Start(fn() void capture($c2, $m5, $owner6) {
-                    const outcome = c2.EjectMedia()
                     var failure Option<values.Fault> = .None
                     while true {
-                        const done = outcome else fault {
+                        const done = c2.EjectMedia() else fault {
                             failure = .Some(fault)
                             break
                         }
@@ -473,14 +472,14 @@ struct SnapshotsPage implements cells.Handle<SnapshotsPage> {
         const owner = self.Clone()
         const m2 = m.Clone()
         fibers.Start(fn() void capture($c2, $s2, $owner, $m2) {
-            const outcome = c2.TakeSnapshot(s2.Tag())
-            owner.SetWorking(false)
             var failure Option<values.Fault> = .None
             while true {
-                const done = outcome else fault {
+                const done = c2.TakeSnapshot(s2.Tag()) else fault {
+                    owner.SetWorking(false)
                     failure = .Some(fault)
                     break
                 }
+                owner.SetWorking(false)
                 discard done
                 m2.Snapshots().Add(s2.Clone())
                 owner.Manager().Store().Put(m2)
@@ -603,7 +602,7 @@ fn NewSnapshotsPage(window MachinesWindow, manager MachineManager) SnapshotsPage
     made.Stack().SetVexpand(true)
     made.SetEmpty(sinty.NewWelcomePage("", "", ""))
     made.Empty().SetSection(true)
-    made.Empty().SetAppIconName("dev.sinty.machines-snapshot")
+    made.Empty().SetIconName("dev.sinty.machines-snapshot")
     made.Empty().SetTitle(Tr("Snapshots"))
     made.Empty().SetSubtitle(Tr("Saves the disk and, while running, the open state."))
     const owner = made.Clone()

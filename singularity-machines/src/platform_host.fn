@@ -10,10 +10,10 @@ extern c fn buildFirmwareDirs() *const u8 as machines_firmware_dirs
 extern c fn buildOsinfoDirs() *const u8 as machines_osinfo_dirs
 extern c fn buildLibvirt() i32 as machines_has_libvirt
 extern c fn hostArchitecture() *const u8 as machines_architecture
-extern c fn accessPath(path CString, mode i32) i32 as machines_access
+extern c fn accessPath(path *const u8, mode i32) i32 as machines_access
 extern c fn terminateProcess(pid i32) i32 as machines_terminate
 extern c fn loopbackPortFree(port u16) i32 as machines_port_free
-extern c fn makeDirectory(path CString, mode u32) i32 as machines_make_directory
+extern c fn makeDirectory(path *const u8, mode u32) i32 as machines_make_directory
 
 fn constantText(value *const u8) String {
     // SAFETY: the native side returns terminated constant text.
@@ -64,8 +64,9 @@ fn machineArchitecture() String {
 
 /// Reports whether this user can read and write a path.
 fn canReadWrite(path String) bool {
+    const native = texts.NewCText(path)
     // SAFETY: the path is a terminated text for the whole call.
-    unsafe { return accessPath(path, 6) == 0 }
+    unsafe { return accessPath(native.Pointer(), 6) == 0 }
 }
 
 /// Asks a process to end.
@@ -83,6 +84,7 @@ fn portIsFree(port i32) bool {
 
 /// Makes one folder; false when it cannot be made or is there already.
 fn makeFolder(path String, mode u32) bool {
+    const native = texts.NewCText(path)
     // SAFETY: the path is a terminated text for the whole call.
-    unsafe { return makeDirectory(path, mode) == 0 }
+    unsafe { return makeDirectory(native.Pointer(), mode) == 0 }
 }

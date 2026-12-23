@@ -201,7 +201,7 @@ struct LibvirtController implements cells.Handle<LibvirtController> {
         match restoreTag {
             Some(tag): {
                 args.Clear()
-                args.AddAll(cells.TextsOf(["snapshot-revert", self.name(), tag, "--running"]))
+                args.AddAll(cells.TextsOf(["snapshot-revert", self.name(), strings.Copy(tag), "--running"]))
             }
             None: {}
         }
@@ -257,20 +257,20 @@ struct LibvirtController implements cells.Handle<LibvirtController> {
     }
 
     fn TakeSnapshot(self, tag String) Result<bool, values.Fault> {
-        const said = self.virsh(["snapshot-create-as", self.name(), tag]) else fault { return .Err(fault) }
+        const said = self.virsh(["snapshot-create-as", self.name(), strings.Copy(tag)]) else fault { return .Err(fault) }
         discard said
         .Ok(true)
     }
 
     fn RevertSnapshot(self, tag String) Result<bool, values.Fault> {
-        const said = self.virsh(["snapshot-revert", self.name(), tag]) else fault { return .Err(fault) }
+        const said = self.virsh(["snapshot-revert", self.name(), strings.Copy(tag)]) else fault { return .Err(fault) }
         discard said
         self.Refresh()
         .Ok(true)
     }
 
     fn DeleteSnapshot(self, tag String) Result<bool, values.Fault> {
-        const said = self.virsh(["snapshot-delete", self.name(), tag]) else fault { return .Err(fault) }
+        const said = self.virsh(["snapshot-delete", self.name(), strings.Copy(tag)]) else fault { return .Err(fault) }
         discard said
         .Ok(true)
     }
@@ -278,7 +278,7 @@ struct LibvirtController implements cells.Handle<LibvirtController> {
     fn Screendump(self, path String) Result<bool, values.Fault> {
         if !self.base.State().Alive() return .Ok(false)
         const part = path + ".part"
-        const said = self.virsh(["screenshot", self.name(), part]) else fault { return .Err(fault) }
+        const said = self.virsh(["screenshot", self.name(), strings.Copy(part)]) else fault { return .Err(fault) }
         discard said
         .Ok(gio.Rename(part, path) == 0)
     }
@@ -288,7 +288,7 @@ struct LibvirtController implements cells.Handle<LibvirtController> {
         const written = values.WriteFile(path, values.OctetsOfText(Hostdev(device))) else fault { return .Err(fault) }
         discard written
         const verb = if attach { "attach-device" } else { "detach-device" }
-        const said = self.virsh([verb, self.name(), path, "--live"]) else fault { return .Err(fault) }
+        const said = self.virsh([verb, self.name(), strings.Copy(path), "--live"]) else fault { return .Err(fault) }
         discard said
         discard values.RemoveFile(path)
         .Ok(true)

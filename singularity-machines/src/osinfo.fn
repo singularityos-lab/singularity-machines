@@ -349,11 +349,11 @@ struct OsDatabase implements cells.Handle<OsDatabase> {
                 const media = NewOsMedia()
                 media.SetArch(fields.At(index))
                 media.SetVolumeId(fields.At(index + 1))
-                os.Media().Add(media)
+                os.Media().Add($media)
                 index += 2
             }
-            self.ById().Set(os.IdValue(), os)
-            self.Entries().Add(os)
+            self.ById().Set(os.IdValue(), os.Clone())
+            self.Entries().Add($os)
         }
     }
 
@@ -384,7 +384,7 @@ struct OsDatabase implements cells.Handle<OsDatabase> {
         const names = cells.Texts()
         const contents = cells.Texts()
         const written = tree.AttributeNames(node)
-        var index u64 = 0
+        var index = 0
         while index < written.Len() {
             names.Add(written.At(index))
             contents.Add(tree.Attr(node, written.At(index)))

@@ -72,7 +72,10 @@ struct MachinesApp implements cells.Handle<MachinesApp> {
         MachinesIntentsInstall(self)
         const native = host.Application.Native
         discard host.AddCommand("quit", fn() void capture(native) {
-            for window in native.GetWindows() { window.Close() }
+            sinty.ApplicationWindows(native).Each(fn(index i32, window sit.Window) void {
+                discard index
+                window.Close()
+            })
         })
         discard host.AddCommand("settings", fn() void {
             if !sinty.OpenAppSettings(appId()) { values.Warn("Failed to open settings") }
@@ -126,8 +129,15 @@ struct MachinesApp implements cells.Handle<MachinesApp> {
         })
     }
 
+    /// The machines window behind a window of the application, or none.
+    fn windowOf(self, w sit.Window) MachinesWindow {
+        const known = self.Window()
+        if known.IsNull() || !sameWidget(known.base().Window, w) return NoMachinesWindow()
+        known
+    }
+
     fn ReleaseWindow(self, w sit.Window) void {
-        const mw = MachinesWindowOf(.Some(w))
+        const mw = self.windowOf(w)
         if mw.IsNull() return
         mw.TearDown()
         if self.Window().Same(mw) {
@@ -285,11 +295,11 @@ struct machinesProgram implements sinty.AppState<machinesProgram> {
     }
 
     fn WindowKind(&self, window sit.Window) String {
-        if MachinesWindowOf(.Some(window)).IsNull() return ""
+        if self.app.windowOf(window).IsNull() return ""
         "machines"
     }
 
-    fn SaveWindow(&self, window sit.Window) sinty.Variant { windowData(MachinesWindowOf(.Some(window)).SaveMigration()) }
+    fn SaveWindow(&self, window sit.Window) sinty.Variant { windowData(self.app.windowOf(window).SaveMigration()) }
 
     fn ReleaseWindow(&self, window sit.Window) void { self.app.ReleaseWindow(window) }
 
