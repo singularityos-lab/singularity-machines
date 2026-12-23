@@ -1,0 +1,633 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+struct snapshotInfoData {
+    tag String
+    name String
+    created i64
+    withState bool
+}
+
+struct SnapshotInfo implements cells.Handle<SnapshotInfo> {
+    cell cells.Cell<snapshotInfoData>
+
+    fn Clone(self) SnapshotInfo { SnapshotInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other SnapshotInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tag(self) String { cells.Read(self.cell, fn(data snapshotInfoData) String { strings.Copy(data.tag) }) }
+
+    fn SetTag(self, value String) void { self.cell.Edit(fn(&data snapshotInfoData) void capture(value) { data.tag = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data snapshotInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data snapshotInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data snapshotInfoData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data snapshotInfoData) void capture(value) { data.created = value }) }
+
+    fn WithState(self) bool { cells.Read(self.cell, fn(data snapshotInfoData) bool { data.withState }) }
+
+    fn SetWithState(self, value bool) void { self.cell.Edit(fn(&data snapshotInfoData) void capture(value) { data.withState = value }) }
+}
+
+fn NoSnapshotInfo() SnapshotInfo { SnapshotInfo { cell = cells.NullCell<snapshotInfoData>() } }
+
+fn snapshotInfoFields() snapshotInfoData {
+
+    snapshotInfoData {
+        tag = ""
+        name = ""
+        created = 0
+        withState = false
+    }
+}
+
+fn freshSnapshotInfo() SnapshotInfo {
+
+    SnapshotInfo { cell = cells.NewCell(snapshotInfoFields()) }
+}
+
+fn NewSnapshotInfo() SnapshotInfo {
+    const made = freshSnapshotInfo()
+    made
+}
+
+struct machineData {
+    snapshots cells.List<SnapshotInfo>
+    forwards cells.List<String>
+    id String
+    name String
+    osId String
+    osName String
+    family String
+    backend String
+    memoryMib i32
+    cpus i32
+    diskGib i32
+    uefi bool
+    firmwareCode String
+    firmwareFormat String
+    installMedia String
+    sourceImage String
+    sharedFolder String
+    resizeGuest bool
+    tpm bool
+    created i64
+    lastUsed i64
+    dir String
+    changedEvent cells.Signal<bool>
+}
+
+struct Machine implements cells.Handle<Machine> {
+    cell cells.Cell<machineData>
+
+    fn Clone(self) Machine { Machine { cell = self.cell.Clone() } }
+
+    fn Same(self, other Machine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Snapshots(self) cells.List<SnapshotInfo> { cells.Read(self.cell, fn(data machineData) cells.List<SnapshotInfo> { data.snapshots.Clone() }) }
+
+    fn SetSnapshots(self, value cells.List<SnapshotInfo>) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.snapshots = value.Clone() }) }
+
+    fn Forwards(self) cells.List<String> { cells.Read(self.cell, fn(data machineData) cells.List<String> { data.forwards.Clone() }) }
+
+    fn SetForwards(self, value cells.List<String>) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.forwards = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn OsId(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.osId) }) }
+
+    fn SetOsId(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.osId = strings.Copy(value) }) }
+
+    fn OsName(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.osName) }) }
+
+    fn SetOsName(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.osName = strings.Copy(value) }) }
+
+    fn Family(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.family) }) }
+
+    fn SetFamily(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.family = strings.Copy(value) }) }
+
+    fn Backend(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.backend) }) }
+
+    fn SetBackend(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.backend = strings.Copy(value) }) }
+
+    fn MemoryMib(self) i32 { cells.Read(self.cell, fn(data machineData) i32 { data.memoryMib }) }
+
+    fn SetMemoryMib(self, value i32) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.memoryMib = value }) }
+
+    fn Cpus(self) i32 { cells.Read(self.cell, fn(data machineData) i32 { data.cpus }) }
+
+    fn SetCpus(self, value i32) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.cpus = value }) }
+
+    fn DiskGib(self) i32 { cells.Read(self.cell, fn(data machineData) i32 { data.diskGib }) }
+
+    fn SetDiskGib(self, value i32) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.diskGib = value }) }
+
+    fn Uefi(self) bool { cells.Read(self.cell, fn(data machineData) bool { data.uefi }) }
+
+    fn SetUefi(self, value bool) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.uefi = value }) }
+
+    fn FirmwareCode(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.firmwareCode) }) }
+
+    fn SetFirmwareCode(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.firmwareCode = strings.Copy(value) }) }
+
+    fn FirmwareFormat(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.firmwareFormat) }) }
+
+    fn SetFirmwareFormat(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.firmwareFormat = strings.Copy(value) }) }
+
+    fn InstallMedia(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.installMedia) }) }
+
+    fn SetInstallMedia(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.installMedia = strings.Copy(value) }) }
+
+    fn SourceImage(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.sourceImage) }) }
+
+    fn SetSourceImage(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.sourceImage = strings.Copy(value) }) }
+
+    fn SharedFolder(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.sharedFolder) }) }
+
+    fn SetSharedFolder(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.sharedFolder = strings.Copy(value) }) }
+
+    fn ResizeGuest(self) bool { cells.Read(self.cell, fn(data machineData) bool { data.resizeGuest }) }
+
+    fn SetResizeGuest(self, value bool) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.resizeGuest = value }) }
+
+    fn Tpm(self) bool { cells.Read(self.cell, fn(data machineData) bool { data.tpm }) }
+
+    fn SetTpm(self, value bool) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.tpm = value }) }
+
+    fn Created(self) i64 { cells.Read(self.cell, fn(data machineData) i64 { data.created }) }
+
+    fn SetCreated(self, value i64) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.created = value }) }
+
+    fn LastUsed(self) i64 { cells.Read(self.cell, fn(data machineData) i64 { data.lastUsed }) }
+
+    fn SetLastUsed(self, value i64) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.lastUsed = value }) }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data machineData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data machineData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data machineData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data machineData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data machineData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data machineData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn DiskPath(self) String {
+        return values.JoinPath([self.Dir(), "disk.qcow2"])
+    }
+
+    fn VarsPath(self) String {
+        return values.JoinPath([self.Dir(), "efivars.qcow2"])
+    }
+
+    fn IsSinty(self) bool {
+        return strings.Contains(values.Down(self.OsName()), "sinty") || strings.Contains(values.Down(self.OsId()), "sinty") || strings.Contains(values.Down(self.Name()), "sinty")
+    }
+
+    fn ForwardForGuest(self, guest i32) i32 {
+        for f in self.Forwards().Items() {
+            const parts = cells.Split(f, ":", 0)
+            if parts.Size() == 3 && parts.At(0) == "tcp" && numeric.ParseInt(parts.At(2)) == guest return numeric.ParseInt(parts.At(1))
+        }
+        return 0
+    }
+
+    fn TpmStateDir(self) String {
+        return values.JoinPath([self.Dir(), "tpm"])
+    }
+
+    fn ScreenshotPath(self) String {
+        return values.JoinPath([self.Dir(), "screenshot.png"])
+    }
+
+    fn ConfigPath(self) String {
+        return values.JoinPath([self.Dir(), "machine.json"])
+    }
+
+    fn Title(self) String {
+        return self.Name() if self.Name() != "" else (self.OsName() if self.OsName() != "" else i18n.TrIn("singularity-machines", "Machine"))
+    }
+
+    fn FindSnapshot(self, tag String) SnapshotInfo {
+        for s in self.Snapshots().Items() {
+            if s.Tag() == tag return s.Clone()
+        }
+        return NoSnapshotInfo()
+    }
+
+    fn ToJson(self) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("version")
+        b.AddIntValue(1)
+        b.SetMemberName("id")
+        b.AddStringValue(self.IdValue())
+        b.SetMemberName("name")
+        b.AddStringValue(self.Name())
+        b.SetMemberName("os-id")
+        b.AddStringValue(self.OsId())
+        b.SetMemberName("os-name")
+        b.AddStringValue(self.OsName())
+        b.SetMemberName("family")
+        b.AddStringValue(self.Family())
+        b.SetMemberName("backend")
+        b.AddStringValue(self.Backend())
+        b.SetMemberName("memory-mib")
+        b.AddIntValue(i64.From(self.MemoryMib()))
+        b.SetMemberName("cpus")
+        b.AddIntValue(i64.From(self.Cpus()))
+        b.SetMemberName("disk-gib")
+        b.AddIntValue(i64.From(self.DiskGib()))
+        b.SetMemberName("uefi")
+        b.AddBooleanValue(self.Uefi())
+        b.SetMemberName("firmware-code")
+        b.AddStringValue(self.FirmwareCode())
+        b.SetMemberName("firmware-format")
+        b.AddStringValue(self.FirmwareFormat())
+        b.SetMemberName("install-media")
+        b.AddStringValue(self.InstallMedia())
+        b.SetMemberName("source-image")
+        b.AddStringValue(self.SourceImage())
+        b.SetMemberName("shared-folder")
+        b.AddStringValue(self.SharedFolder())
+        b.SetMemberName("resize-guest")
+        b.AddBooleanValue(self.ResizeGuest())
+        b.SetMemberName("tpm")
+        b.AddBooleanValue(self.Tpm())
+        b.SetMemberName("forwards")
+        b.BeginArray()
+        for f in self.Forwards().Items() {
+            b.AddStringValue(f)
+        }
+        b.EndArray()
+        b.SetMemberName("created")
+        b.AddIntValue(self.Created())
+        b.SetMemberName("last-used")
+        b.AddIntValue(self.LastUsed())
+        b.SetMemberName("snapshots")
+        b.BeginArray()
+        for s in self.Snapshots().Items() {
+            b.BeginObject()
+            b.SetMemberName("tag")
+            b.AddStringValue(s.Tag())
+            b.SetMemberName("name")
+            b.AddStringValue(s.Name())
+            b.SetMemberName("created")
+            b.AddIntValue(s.Created())
+            b.SetMemberName("with-state")
+            b.AddBooleanValue(s.WithState())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        return b.GetRoot()
+    }
+
+    fn Serialize(self) String {
+        const gen = jsondoc.NewGenerator()
+        gen.SetPretty(true)
+        gen.SetRoot(self.ToJson())
+        return gen.ToData()
+    }
+}
+
+fn NoMachine() Machine { Machine { cell = cells.NullCell<machineData>() } }
+
+fn machineFields() machineData {
+
+    machineData {
+        snapshots = cells.Handles<SnapshotInfo>()
+        forwards = cells.Texts()
+        id = ""
+        name = ""
+        osId = ""
+        osName = ""
+        family = "linux"
+        backend = "qemu"
+        memoryMib = 2048
+        cpus = 2
+        diskGib = 20
+        uefi = false
+        firmwareCode = ""
+        firmwareFormat = "raw"
+        installMedia = ""
+        sourceImage = ""
+        sharedFolder = ""
+        resizeGuest = true
+        tpm = false
+        created = 0
+        lastUsed = 0
+        dir = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshMachine() Machine {
+
+    Machine { cell = cells.NewCell(machineFields()) }
+}
+
+fn NewMachine() Machine {
+    const made = freshMachine()
+    made
+}
+
+fn MachineNewId() String {
+    const sb = cells.NewWriter()
+    for i in range(0, 8, 1) {
+        sb.Append(values.Hex(values.UlongOfI32(values.RandomBetween(0, 16)), 0))
+    }
+    return sb.Text()
+}
+
+fn MachineFromJson(node jsondoc.Node) Machine {
+    if node.GetNodeType() != jsondoc.NodeType.Object return NoMachine()
+    const o = node.GetObject()
+    const m = NewMachine()
+    m.SetIdValue(o.GetStringMemberWithDefault("id", ""))
+    if m.IdValue() == "" return NoMachine()
+    m.SetName(o.GetStringMemberWithDefault("name", ""))
+    m.SetOsId(o.GetStringMemberWithDefault("os-id", ""))
+    m.SetOsName(o.GetStringMemberWithDefault("os-name", ""))
+    m.SetFamily(o.GetStringMemberWithDefault("family", "linux"))
+    m.SetBackend(o.GetStringMemberWithDefault("backend", "qemu"))
+    m.SetMemoryMib(values.IntOfI64(values.ClampI64(o.GetIntMemberWithDefault("memory-mib", 2048), 128, i64.From(1 << 20))))
+    m.SetCpus(values.IntOfI64(values.ClampI64(o.GetIntMemberWithDefault("cpus", 2), 1, 256)))
+    m.SetDiskGib(values.IntOfI64(values.ClampI64(o.GetIntMemberWithDefault("disk-gib", 20), 1, i64.From(1 << 16))))
+    m.SetUefi(o.GetBooleanMemberWithDefault("uefi", false))
+    m.SetFirmwareCode(o.GetStringMemberWithDefault("firmware-code", ""))
+    m.SetFirmwareFormat(o.GetStringMemberWithDefault("firmware-format", "raw"))
+    m.SetInstallMedia(o.GetStringMemberWithDefault("install-media", ""))
+    m.SetSourceImage(o.GetStringMemberWithDefault("source-image", ""))
+    m.SetSharedFolder(o.GetStringMemberWithDefault("shared-folder", ""))
+    m.SetResizeGuest(o.GetBooleanMemberWithDefault("resize-guest", true))
+    m.SetTpm(o.GetBooleanMemberWithDefault("tpm", false))
+    if o.HasMember("forwards") {
+        const fw = o.GetArrayMember("forwards")
+        var i u32 = 0
+        while i < fw.GetLength() {
+            const f = fw.GetStringElement(i)
+            if platform.RegexMatchSimple("^tcp:[0-9]{1,5}:[0-9]{1,5}$", f, 0) {
+                m.Forwards().Add(strings.Copy(f))
+            }
+            i = values.AddU32(i, 1)
+        }
+    }
+    m.SetCreated(o.GetIntMemberWithDefault("created", 0))
+    m.SetLastUsed(o.GetIntMemberWithDefault("last-used", 0))
+    if o.HasMember("snapshots") {
+        const arr = o.GetArrayMember("snapshots")
+        var i u32 = 0
+        while i < arr.GetLength() {
+            const so = arr.GetObjectElement(i)
+            if so.IsNull() {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const s = NewSnapshotInfo()
+            s.SetTag(so.GetStringMemberWithDefault("tag", ""))
+            s.SetName(so.GetStringMemberWithDefault("name", ""))
+            s.SetCreated(so.GetIntMemberWithDefault("created", 0))
+            s.SetWithState(so.GetBooleanMemberWithDefault("with-state", false))
+            if s.Tag() != "" {
+                m.Snapshots().Add(s.Clone())
+            }
+            i = values.AddU32(i, 1)
+        }
+    }
+    return m
+}
+
+fn MachineParse(text String) Machine {
+    var failure Option<values.Fault> = .None
+    while true {
+        const p = jsondoc.NewParser()
+        const got = p.LoadFromData(text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return MachineFromJson(p.GetRoot())
+    }
+    match failure {
+        Some(e): {
+            return NoMachine()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct machineStoreData {
+    items cells.List<Machine>
+    root String
+    changedEvent cells.Signal<bool>
+}
+
+struct MachineStore implements cells.Handle<MachineStore> {
+    cell cells.Cell<machineStoreData>
+
+    fn Clone(self) MachineStore { MachineStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other MachineStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<Machine> { cells.Read(self.cell, fn(data machineStoreData) cells.List<Machine> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Machine>) void { self.cell.Edit(fn(&data machineStoreData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Root(self) String { cells.Read(self.cell, fn(data machineStoreData) String { strings.Copy(data.root) }) }
+
+    fn SetRoot(self, value String) void { self.cell.Edit(fn(&data machineStoreData) void capture(value) { data.root = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data machineStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data machineStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data machineStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data machineStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Items().Clear()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(self.Root()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                const dir = values.JoinPath([self.Root(), cells.OrEmpty(name)])
+                const cfg = values.JoinPath([strings.Copy(dir), "machine.json"])
+                if !values.IsRegularFile(cfg) continue
+                var text Option<String> = .None
+                const got2 = values.ReadFile(cfg) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                text = .Some(got2.Text())
+                const m = MachineParse(cells.OrEmpty(text))
+                if m.IsNull() || !cells.IsText(name, m.IdValue()) continue
+                m.SetDir(strings.Copy(dir))
+                self.Items().Add(m.Clone())
+            }
+            if !failure.IsNone() break
+            break
+        }
+        self.Sort()
+        self.EmitChanged()
+    }
+
+    fn Sort(self) void {
+        self.Items().Sort(fn(a Machine, b Machine) i32 {
+            if a.LastUsed() != b.LastUsed() {
+                return -1 if a.LastUsed() > b.LastUsed() else 1
+            }
+            return strings.Compare(values.Down(a.Title()), values.Down(b.Title()))
+        })
+    }
+
+    fn Find(self, id String) Machine {
+        for m in self.Items().Items() {
+            if m.IdValue() == id return m.Clone()
+        }
+        return NoMachine()
+    }
+
+    fn AllocateDir(self, m Machine) Result<String, values.Fault> {
+        discard gio.MkdirWithParents(self.Root(), 448)
+        for i in range(0, 16, 1) {
+            if m.IdValue() == "" || values.FileExists(values.JoinPath([self.Root(), m.IdValue()])) {
+                m.SetIdValue(MachineNewId())
+            } else {
+                break
+            }
+        }
+        const dir = values.JoinPath([self.Root(), m.IdValue()])
+        if !makeFolder(dir, 448) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-machines", "Couldn't create the folder for the machine.")))
+        }
+        m.SetDir(strings.Copy(dir))
+        return .Ok(dir)
+    }
+
+    fn Save(self, m Machine) Result<bool, values.Fault> {
+        if m.Dir() == "" {
+            const got = self.AllocateDir(m) else fault { return .Err(fault) }
+        }
+        const done = values.WriteFile(m.ConfigPath(), values.OctetsOfText(m.Serialize())) else fault { return .Err(fault) }
+        discard done
+        if !self.Items().Contains(m) {
+            self.Items().Add(m.Clone())
+        }
+        self.Sort()
+        m.EmitChanged()
+        self.EmitChanged()
+        .Ok(true)
+    }
+
+    fn Put(self, m Machine) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Save(m) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("machines: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Remove(self, m Machine) void {
+        discard self.Items().Remove(m)
+        if m.Dir() != "" && strings.StartsWith(m.Dir(), self.Root() + "/") {
+            for f in cells.TextsOf(["machine.json", "disk.qcow2", "efivars.qcow2", "screenshot.png", "import.log"]).Items() {
+                discard values.RemoveFile(values.JoinPath([m.Dir(), strings.Copy(f)]))
+            }
+            const tpm = m.TpmStateDir()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = values.OpenFolder(tpm) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const d = got.Clone()
+                var name Option<String> = .None
+                while true {
+                    name = d.ReadName()
+                    if !(!name.IsNone()) break
+                    discard values.RemoveFile(values.JoinPath([strings.Copy(tpm), cells.OrEmpty(name)]))
+                }
+                break
+            }
+            discard values.RemoveFile(tpm)
+            discard values.RemoveFile(m.Dir())
+        }
+        self.EmitChanged()
+    }
+}
+
+fn NoMachineStore() MachineStore { MachineStore { cell = cells.NullCell<machineStoreData>() } }
+
+fn machineStoreFields() machineStoreData {
+
+    machineStoreData {
+        items = cells.Handles<Machine>()
+        root = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshMachineStore() MachineStore {
+
+    MachineStore { cell = cells.NewCell(machineStoreFields()) }
+}
+
+fn NewMachineStore(root String) MachineStore {
+    const made = freshMachineStore()
+    made.SetRoot(strings.Copy(root))
+    made
+}

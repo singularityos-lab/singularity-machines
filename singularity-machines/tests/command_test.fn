@@ -1,0 +1,288 @@
+package main
+
+import sinty.cells
+import sinty.values
+import std.text as strings
+
+fn indexOf(args cells.List<String>, wanted String) i32 {
+    for index in range(0, args.Size(), 1) {
+        if args.At(index) == wanted return index
+    }
+    -1
+}
+
+fn hasPair(args cells.List<String>, flag String, wanted String) bool {
+    for index in range(0, args.Size() - 1, 1) {
+        if args.At(index) == flag && args.At(index + 1) == wanted return true
+    }
+    false
+}
+
+fn hasPrefixPair(args cells.List<String>, flag String, prefix String) bool {
+    for index in range(0, args.Size() - 1, 1) {
+        if args.At(index) == flag && strings.StartsWith(args.At(index + 1), prefix) return true
+    }
+    false
+}
+
+fn sampleMachine() Machine {
+    const m = NewMachine()
+    m.SetIdValue("0badcafe")
+    m.SetName("Alpine")
+    m.SetDir("/data/machines/0badcafe")
+    m.SetMemoryMib(1024)
+    m.SetCpus(2)
+    m.SetInstallMedia("/images/alpine-virt.iso")
+    m
+}
+
+fn samplePaths() RuntimePaths { NewRuntimePaths("/run/user/1000/machines-0badcafe") }
+
+test "command kvm linux" {
+    const rt = samplePaths()
+    const cmd = NewQemuCommand()
+    cmd.SetBinary("/usr/bin/qemu-system-x86_64")
+    cmd.SetKvm(true)
+    const a = cmd.Build(sampleMachine(), rt)
+    expect(a.At(0) == "/usr/bin/qemu-system-x86_64")
+    expect(hasPair(a, "-accel", "kvm"))
+    expect(hasPair(a, "-cpu", "host"))
+    expect(hasPair(a, "-machine", "q35,vmport=off"))
+    expect(hasPair(a, "-m", "1024"))
+    expect(hasPair(a, "-smp", "2"))
+    expect(hasPair(a, "-display", "none"))
+    expect(hasPair(a, "-vnc", "unix:/run/user/1000/machines-0badcafe/vnc"))
+    expect(hasPair(a, "-qmp", "unix:/run/user/1000/machines-0badcafe/qmp,server=on,wait=off"))
+    expect(hasPair(a, "-pidfile", "/run/user/1000/machines-0badcafe/pid"))
+    expect(indexOf(a, "-daemonize") > 0)
+    expect(indexOf(a, "-nodefaults") > 0)
+    expect(hasPair(a, "-name", "Alpine,process=machines-0badcafe"))
+    expect(hasPair(a, "-drive", "file=/data/machines/0badcafe/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap"))
+    expect(hasPair(a, "-device", "virtio-blk-pci,drive=disk0,bootindex=1"))
+    expect(hasPair(a, "-drive", "file=/images/alpine-virt.iso,if=none,id=cd0,media=cdrom,readonly=on"))
+    expect(hasPair(a, "-device", "ide-cd,drive=cd0,bus=ide.1,id=cdrom0,bootindex=0"))
+    expect(hasPair(a, "-device", "virtio-vga,id=video0"))
+    expect(hasPair(a, "-device", "usb-tablet,bus=xhci.0,id=tablet"))
+    expect(hasPair(a, "-nic", "user,model=virtio-net-pci"))
+    expect(hasPair(a, "-chardev", "qemu-vdagent,id=vdagent,clipboard=on"))
+    expect(indexOf(a, "-virtfs") < 0)
+    expect(indexOf(a, "-loadvm") < 0)
+    expect(!hasPrefixPair(a, "-drive", "if=pflash"))
+}
+
+test "command tcg" {
+    const rt = samplePaths()
+    const cmd = NewQemuCommand()
+    cmd.SetKvm(false)
+    cmd.SetDaemonize(false)
+    const a = cmd.Build(sampleMachine(), rt)
+    expect(hasPair(a, "-accel", "tcg"))
+    expect(hasPair(a, "-cpu", "max"))
+    expect(indexOf(a, "-daemonize") < 0)
+}
+
+test "command uefi" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetUefi(true)
+    const fw = NewFirmware()
+    fw.SetCode("/usr/share/OVMF/OVMF_CODE_4M.fd")
+    fw.SetVars("/usr/share/OVMF/OVMF_VARS_4M.fd")
+    const cmd = NewQemuCommand()
+    cmd.SetFirmware(fw)
+    var a = cmd.Build(m, rt)
+    expect(hasPair(a, "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd"))
+    expect(hasPair(a, "-drive", "if=pflash,format=qcow2,unit=1,file=/data/machines/0badcafe/efivars.qcow2"))
+    fw.SetVars("")
+    a = cmd.Build(m, rt)
+    expect(!hasPrefixPair(a, "-drive", "if=pflash,format=qcow2"))
+    m.SetUefi(false)
+    fw.SetVars("/x")
+    a = cmd.Build(m, rt)
+    expect(!hasPrefixPair(a, "-drive", "if=pflash"))
+}
+
+test "command escaping" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetName("A, B")
+    m.SetDir("/data/odd,dir")
+    m.SetInstallMedia("/images/x,y.iso")
+    const a = NewQemuCommand().Build(m, rt)
+    expect(hasPair(a, "-name", "A,, B,process=machines-0badcafe"))
+    expect(hasPair(a, "-drive", "file=/data/odd,,dir/disk.qcow2,if=none,id=disk0,format=qcow2,discard=unmap"))
+    expect(hasPair(a, "-drive", "file=/images/x,,y.iso,if=none,id=cd0,media=cdrom,readonly=on"))
+}
+
+test "command windows" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetFamily("winnt")
+    const a = NewQemuCommand().Build(m, rt)
+    expect(hasPair(a, "-device", "VGA,id=video0"))
+    expect(hasPair(a, "-device", "ide-hd,drive=disk0,bus=ide.0,bootindex=1"))
+    expect(hasPair(a, "-nic", "user,model=e1000e"))
+    expect(hasPair(a, "-rtc", "base=localtime"))
+    expect(hasPair(a, "-device", "usb-kbd,bus=xhci.0,id=keyboard"))
+}
+
+test "command shared folder" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetSharedFolder("/home/me/Share")
+    const cmd = NewQemuCommand()
+    cmd.SetShared(SharedMode.Virtiofs)
+    var a = cmd.Build(m, rt)
+    expect(hasPair(a, "-object", "memory-backend-memfd,id=mem,size=1024M,share=on"))
+    expect(hasPair(a, "-numa", "node,memdev=mem"))
+    expect(hasPair(a, "-chardev", "socket,id=fs0,path=/run/user/1000/machines-0badcafe/fs"))
+    expect(hasPair(a, "-device", "vhost-user-fs-pci,chardev=fs0,tag=shared"))
+    cmd.SetShared(SharedMode.Ninep)
+    a = cmd.Build(m, rt)
+    expect(hasPair(a, "-virtfs", "local,path=/home/me/Share,mount_tag=shared,security_model=mapped-xattr,id=fs0"))
+    expect(indexOf(a, "-numa") < 0)
+    cmd.SetShared(SharedMode.None)
+    a = cmd.Build(m, rt)
+    expect(indexOf(a, "-virtfs") < 0)
+    const v = QemuCommandVirtiofsdArgs("/usr/libexec/virtiofsd", rt.FsSocket(), m.SharedFolder())
+    expect(v.At(1) == "--socket-path=/run/user/1000/machines-0badcafe/fs")
+    expect(v.At(2) == "--shared-dir=/home/me/Share")
+}
+
+test "command tpm" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    const cmd = NewQemuCommand()
+    var a = cmd.Build(m, rt)
+    expect(indexOf(a, "-tpmdev") < 0)
+    cmd.SetTpm(true)
+    a = cmd.Build(m, rt)
+    expect(hasPair(a, "-chardev", "socket,id=tpm0chr,path=/run/user/1000/machines-0badcafe/tpm"))
+    expect(hasPair(a, "-tpmdev", "emulator,id=tpm0,chardev=tpm0chr"))
+    expect(hasPair(a, "-device", "tpm-tis,tpmdev=tpm0"))
+    cmd.SetArch("aarch64")
+    a = cmd.Build(m, rt)
+    expect(hasPair(a, "-device", "tpm-tis-device,tpmdev=tpm0"))
+    const s = QemuCommandSwtpmArgs("swtpm", rt.TpmSocket(), m.TpmStateDir(), rt.TpmPid())
+    expect(hasPair(s, "--tpmstate", "dir=/data/machines/0badcafe/tpm"))
+    expect(hasPair(s, "--ctrl", "type=unixio,path=/run/user/1000/machines-0badcafe/tpm"))
+    expect(indexOf(s, "--terminate") > 0 && indexOf(s, "--daemon") > 0)
+}
+
+test "command forwards" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    const cmd = NewQemuCommand()
+    expect(hasPair(cmd.Build(m, rt), "-nic", "user,model=virtio-net-pci"))
+    m.Forwards().Add("tcp:5600:5555")
+    expect(hasPair(cmd.Build(m, rt), "-nic", "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:5600-:5555"))
+    expect(m.ForwardForGuest(5555) == 5600 && m.ForwardForGuest(22) == 0)
+    m.SetOsName("Sinty OS Event Horizon 26")
+    expect(m.IsSinty())
+    const back = MachineParse(m.Serialize())
+    expect(!back.IsNull() && back.Forwards().Size() == 1 && back.Forwards().At(0) == "tcp:5600:5555")
+}
+
+test "command loadvm and media" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetInstallMedia("")
+    const cmd = NewQemuCommand()
+    cmd.SetLoadvm("snap-1")
+    const a = cmd.Build(m, rt)
+    expect(hasPair(a, "-loadvm", "snap-1"))
+    expect(!hasPrefixPair(a, "-drive", "file=/images"))
+}
+
+test "command aarch64" {
+    const rt = samplePaths()
+    const cmd = NewQemuCommand()
+    cmd.SetArch("aarch64")
+    const a = cmd.Build(sampleMachine(), rt)
+    expect(hasPair(a, "-machine", "virt"))
+}
+
+test "command runtime paths" {
+    const rt = samplePaths()
+    expect(rt.Fits())
+    const p = RuntimePathsForMachine("/run/user/1000", "0badcafe")
+    expect(p.Dir() == "/run/user/1000/machines-0badcafe")
+    const longPaths = NewRuntimePaths("/" + values.RepeatText(120, 120))
+    expect(!longPaths.Fits())
+}
+
+test "command qemu img" {
+    const c = QemuCommandCreateDiskArgs("qemu-img", "/d/disk.qcow2", 20)
+    expect(c.At(1) == "create" && c.At(c.Size() - 1) == "20G" && c.At(c.Size() - 2) == "/d/disk.qcow2")
+    const i = QemuCommandImportDiskArgs("qemu-img", "/src/a.vmdk", "/d/disk.qcow2")
+    expect(i.At(1) == "convert" && indexOf(i, "qcow2") > 0 && i.At(i.Size() - 2) == "/src/a.vmdk")
+    const fw = NewFirmware()
+    fw.SetVars("/fw/VARS.fd")
+    const v = QemuCommandVarsArgs("qemu-img", fw, "/d/efivars.qcow2")
+    expect(v.At(v.Size() - 2) == "/fw/VARS.fd" && v.At(v.Size() - 1) == "/d/efivars.qcow2")
+}
+
+test "libvirt domain xml" {
+    const rt = samplePaths()
+    const m = sampleMachine()
+    m.SetName("Tom & Jerry")
+    m.SetSharedFolder("/home/me/Share")
+    var xml = Build(m, NoFirmware(), rt, true, "x86_64")
+    expect(strings.Contains(xml, "<name>singularity-machines-0badcafe</name>"))
+    expect(strings.Contains(xml, "<title>Tom &amp; Jerry</title>"))
+    expect(strings.Contains(xml, "<domain type='kvm'>"))
+    expect(strings.Contains(xml, "<graphics type='vnc' socket='/run/user/1000/machines-0badcafe/vnc'/>"))
+    expect(strings.Contains(xml, "<memory unit='MiB'>1024</memory>"))
+    expect(strings.Contains(xml, "<driver type='virtiofs'/>"))
+    expect(strings.Contains(xml, "device='cdrom'"))
+    const fw = NewFirmware()
+    fw.SetCode("/fw/CODE.fd")
+    fw.SetVars("/fw/VARS.fd")
+    m.SetUefi(true)
+    xml = Build(m, fw, rt, false, "x86_64")
+    expect(strings.Contains(xml, "<domain type='qemu'>"))
+    expect(strings.Contains(xml, "<loader readonly='yes' type='pflash'>/fw/CODE.fd</loader>"))
+    expect(strings.Contains(xml, "template='/fw/VARS.fd'"))
+    const d = NewUsbDevice()
+    d.SetBus(3)
+    d.SetAddress(7)
+    expect(strings.Contains(Hostdev(d), "<address bus='3' device='7'/>"))
+    expect(d.QdevId() == "usb-003-007")
+}
+
+test "usb sysfs" {
+    const root = scratch()
+    const dev = values.JoinPath([root, "1-2"])
+    const hub = values.JoinPath([root, "usb1"])
+    const iface = values.JoinPath([root, "1-2:1.0"])
+    discard makeFolder(dev, 493)
+    discard makeFolder(hub, 493)
+    discard makeFolder(iface, 493)
+    writeFile(values.JoinPath([dev, "busnum"]), "1\n")
+    writeFile(values.JoinPath([dev, "devnum"]), "5\n")
+    writeFile(values.JoinPath([dev, "idVendor"]), "046d\n")
+    writeFile(values.JoinPath([dev, "idProduct"]), "c52b\n")
+    writeFile(values.JoinPath([dev, "manufacturer"]), "Logitech\n")
+    writeFile(values.JoinPath([dev, "product"]), "USB Receiver\n")
+    writeFile(values.JoinPath([dev, "bDeviceClass"]), "00\n")
+    const list = UsbDeviceList(root)
+    expect(list.Size() == 1)
+    expect(list.At(0).Label() == "Logitech USB Receiver")
+    expect(list.At(0).Bus() == 1 && list.At(0).Address() == 5)
+    expect(list.At(0).VendorId() == "046d")
+}
+
+test "backend choose" {
+    const host = NewHostConfig()
+    host.SetQemu("/nonexistent/qemu")
+    host.SetBackend("qemu")
+    const b = Choose(host)
+    expect(b.IdValue() == "qemu")
+    expect(!b.Available())
+    expect(b.UnavailableReason() != "")
+}
+
+test "tool tidy" {
+    expect(Tidy("qemu-system-x86_64: -drive x: Could not open 'x'\n", "/usr/bin/qemu-system-x86_64") == "-drive x: Could not open 'x'")
+    expect(Tidy("", "qemu-img") != "")
+}

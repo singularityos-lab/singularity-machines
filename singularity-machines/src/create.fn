@@ -1,0 +1,262 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct newMachineDialogData {
+    manager MachineManager
+    path String
+    detection Detection
+    nameRow Option<sinty.EntryRow>
+    memoryRow Option<sinty.SpinRow>
+    cpuRow Option<sinty.SpinRow>
+    diskRow Option<sinty.SpinRow>
+    uefiRow Option<sinty.SwitchRow>
+    createdEvent cells.Signal<Machine>
+    changeSourceEvent cells.Signal<bool>
+}
+
+struct NewMachineDialog implements cells.Handle<NewMachineDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<newMachineDialogData>
+
+    fn Clone(self) NewMachineDialog { NewMachineDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other NewMachineDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn Manager(self) MachineManager { cells.Read(self.cell, fn(data newMachineDialogData) MachineManager { data.manager.Clone() }) }
+
+    fn SetManager(self, value MachineManager) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.manager = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data newMachineDialogData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Detection(self) Detection { cells.Read(self.cell, fn(data newMachineDialogData) Detection { data.detection.Clone() }) }
+
+    fn SetDetection(self, value Detection) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.detection = value.Clone() }) }
+
+    fn NameRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data newMachineDialogData) sinty.EntryRow { values.Must(data.nameRow) }) }
+
+    fn SetNameRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.nameRow = .Some(value) }) }
+
+    fn MemoryRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data newMachineDialogData) sinty.SpinRow { values.Must(data.memoryRow) }) }
+
+    fn SetMemoryRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.memoryRow = .Some(value) }) }
+
+    fn CpuRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data newMachineDialogData) sinty.SpinRow { values.Must(data.cpuRow) }) }
+
+    fn SetCpuRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.cpuRow = .Some(value) }) }
+
+    fn DiskRow(self) sinty.SpinRow { cells.Read(self.cell, fn(data newMachineDialogData) sinty.SpinRow { values.Must(data.diskRow) }) }
+
+    fn SetDiskRow(self, value sinty.SpinRow) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.diskRow = .Some(value) }) }
+
+    fn UefiRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data newMachineDialogData) sinty.SwitchRow { values.Must(data.uefiRow) }) }
+
+    fn SetUefiRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data newMachineDialogData) void capture(value) { data.uefiRow = .Some(value) }) }
+
+    fn OnCreated(self, $handler fn(Machine) void) u64 { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<Machine> { data.createdEvent.Clone() }).Connect($handler) }
+
+    fn EmitCreated(self, m Machine) void { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<Machine> { data.createdEvent.Clone() }).Emit(m) }
+
+    fn ForgetCreated(self, id u64) void { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<Machine> { data.createdEvent.Clone() }).Disconnect(id) }
+
+    fn OnChangeSource(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<bool> { data.changeSourceEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChangeSource(self) void { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<bool> { data.changeSourceEvent.Clone() }).Emit(true) }
+
+    fn ForgetChangeSource(self, id u64) void { cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<bool> { data.changeSourceEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<Machine> { data.createdEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data newMachineDialogData) cells.Signal<bool> { data.changeSourceEvent.Clone() }).Disconnect(id)
+    }
+
+    fn UniqueName(self, baseName String) String {
+        var candidate = strings.Copy(baseName)
+        var n = 2
+        var taken = true
+        while taken {
+            taken = false
+            for m in self.Manager().Store().Items().Items() {
+                if m.Name() == candidate {
+                    taken = true
+                    const before = n
+                    n += 1
+                    candidate = baseName + " " + format.I32(before)
+                    break
+                }
+            }
+        }
+        return candidate
+    }
+
+    fn Create(self) void {
+        const m = NewMachine()
+        m.SetName(cells.Strip(self.NameRow().Entry.GetText()))
+        m.SetOsId(self.Detection().OsId())
+        m.SetOsName(self.Detection().OsName())
+        m.SetFamily(self.Detection().Family())
+        m.SetBackend(self.Manager().Backend().IdValue())
+        m.SetMemoryMib(values.IntOfF64(numeric.Round(self.MemoryRow().Spin.GetValue() * 1024.0)))
+        m.SetCpus(values.IntOfF64(self.CpuRow().Spin.GetValue()))
+        m.SetDiskGib(values.IntOfF64(self.DiskRow().Spin.GetValue()))
+        m.SetUefi(self.UefiRow().GetActive() && self.UefiRow().AsWidget().GetSensitive() || self.Detection().NeedsEfi())
+        if self.Detection().IsDiskImage() {
+            m.SetSourceImage(self.Path())
+        } else {
+            m.SetInstallMedia(self.Path())
+        }
+        m.SetCreated(platform.DateTimeNowUtc().ToUnix())
+        m.SetLastUsed(m.Created())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Manager().Store().AllocateDir(m) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard got
+            const done = self.Manager().Store().Save(m) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("machines: " + e.Message)
+                return
+            }
+            None: {}
+        }
+        self.EmitCreated(m)
+    }
+}
+
+fn NoNewMachineDialog() NewMachineDialog { NewMachineDialog { native = .None cell = cells.NullCell<newMachineDialogData>() } }
+
+fn newMachineDialogFields() newMachineDialogData {
+
+    newMachineDialogData {
+        manager = NoMachineManager()
+        path = ""
+        detection = NoDetection()
+        nameRow = .None
+        memoryRow = .None
+        cpuRow = .None
+        diskRow = .None
+        uefiRow = .None
+        createdEvent = cells.NewSignal<Machine>()
+        changeSourceEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshNewMachineDialog(app MachinesApp) NewMachineDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, Tr("New Machine"), "", "", Tr("Create"), .Suggested)
+    NewMachineDialog { native = .Some(base) cell = cells.NewCell(newMachineDialogFields()) }
+}
+
+fn NewNewMachineDialog(app MachinesApp, manager MachineManager, path String, detection Detection) NewMachineDialog {
+    const made = freshNewMachineDialog(app)
+    made.SetManager(manager.Clone())
+    made.SetPath(strings.Copy(path))
+    made.SetDetection(detection.Clone())
+    made.base().Dialog.Window.SetDefaultSize(460, 0)
+    const system = sinty.NewPreferencesGroup(Tr("System"))
+    const osTitle = detection.OsName() if detection.OsName() != "" else Tr("Unknown System")
+    const row = sinty.NewActionRow(osTitle, values.BaseName(path) + "\n" + NewMachineDialogDescribe(detection))
+    row.SetIconName("drive-harddisk" if detection.IsDiskImage() else "media-optical")
+    const osRow = row
+    osRow.Row.SetTooltipText(cells.OrEmpty(.Some(i18n.Fill1(Tr("Disc label: %s"), detection.VolumeId())) if detection.VolumeId() != "" else .None))
+    const change = sit.NewButtonWithLabel(Tr("Change…"))
+    change.SetValign(sit.Align.Center)
+    const owner = made.Clone()
+    discard change.OnClicked(fn() void capture($owner) {
+        owner.EmitChangeSource()
+        owner.base().CloseDialog()
+    })
+    osRow.AddSuffix(change)
+    system.AddRow(osRow.AsWidget())
+    made.base().CustomArea().Append(system.AsWidget())
+    const group = sinty.NewPreferencesGroup(Tr("Machine"))
+    made.SetNameRow(sinty.NewEntryRow(Tr("Name"), ""))
+    made.NameRow().Entry.SetText(made.UniqueName(osTitle))
+    group.AddRow(made.NameRow().AsWidget())
+    const maxMem = numeric.Max(1.0, values.RealOfI64(manager.Limits().MemoryMib()) / 1024.0)
+    made.SetMemoryRow(sinty.NewSpinRow(Tr("Memory (GiB)"), "", 0.5, numeric.Floor(maxMem * 2.0) / 2.0, 0.5, NewMachineDialogRoundHalf(f64.From(detection.MemoryMib()) / 1024.0)))
+    group.AddRow(made.MemoryRow().AsWidget())
+    made.SetCpuRow(sinty.NewSpinRow(Tr("Processors"), "", 1.0, f64.From(numeric.MaxInt(1, manager.Limits().Cpus())), 1.0, f64.From(detection.Cpus())))
+    group.AddRow(made.CpuRow().AsWidget())
+    made.SetDiskRow(sinty.NewSpinRow(Tr("Disk Size (GiB)"), "", 1.0, 4096.0, 1.0, f64.From(detection.DiskGib())))
+    made.DiskRow().Row.SetVisible(!detection.IsDiskImage())
+    group.AddRow(made.DiskRow().AsWidget())
+    const fw = manager.Host().FindFirmware()
+    var uefiHint Option<String> = .None
+    if fw.IsNull() {
+        uefiHint = .Some(Tr("No UEFI firmware on this computer"))
+    } else {
+        if detection.NeedsEfi() {
+            uefiHint = .Some(Tr("This system only starts with UEFI"))
+        } else {
+            uefiHint = .Some(Tr("Start with UEFI instead of a classic BIOS"))
+        }
+    }
+    made.SetUefiRow(sinty.NewSwitchRow(Tr("UEFI Firmware"), cells.OrEmpty(uefiHint), !fw.IsNull() && (detection.PreferEfi() || detection.NeedsEfi() || app.Settings().GetBoolean("prefer-uefi"))))
+    made.UefiRow().Action.Row.SetSensitive(!fw.IsNull() && !detection.NeedsEfi())
+    group.AddRow(made.UefiRow().AsWidget())
+    made.base().CustomArea().Append(group.AsWidget())
+    const hint = sit.NewLabel(Tr("Runs with hardware acceleration.") if manager.Host().KvmAvailable() else Tr("No hardware acceleration. The machine runs in slow software emulation."))
+    hint.AddCssClass("dim-label")
+    hint.AddCssClass("caption")
+    hint.SetWrap(true)
+    hint.SetMaxWidthChars(48)
+    made.base().CustomArea().Append(hint)
+    const owner2 = made.Clone()
+    discard made.NameRow().OnChanged(fn() void capture($owner2) {
+        owner2.base().SetPrimarySensitive(cells.Strip(owner2.NameRow().Entry.GetText()) != "")
+    })
+    const owner3 = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner3) {
+        if r == .Primary {
+            owner3.Create()
+        }
+    })
+    made
+}
+
+fn NewMachineDialogRoundHalf(v f64) f64 {
+    return numeric.Max(0.5, numeric.Round(v * 2.0) / 2.0)
+}
+
+fn NewMachineDialogDescribe(d Detection) String {
+    const subject = d.Source()
+    match subject {
+        OsinfoMedia: {
+            return Tr("Recognized from the disc label")
+        }
+        OsinfoDistro: {
+            return Tr("Recognized from the disc label, closest known release") if d.VolumeId() != "" else Tr("Recognized from the file name")
+        }
+        Heuristic: {
+            return Tr("Guessed from the disc label") if d.VolumeId() != "" else Tr("Guessed from the file name")
+        }
+        _: {
+            return Tr("Not recognized, generic settings are used")
+        }
+    }
+}

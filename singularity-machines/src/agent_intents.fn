@@ -1,0 +1,481 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+fn MachinesIntentsText(args jsondoc.Object, key String) String {
+    return cells.Strip(args.GetStringMember(key)) if args.HasMember(key) else ""
+}
+
+fn MachinesIntentsStateName(s MachineState) String {
+    match s {
+        Preparing: {
+            return "preparing"
+        }
+        Starting: {
+            return "starting"
+        }
+        Running: {
+            return "running"
+        }
+        Paused: {
+            return "paused"
+        }
+        Stopping: {
+            return "shutting down"
+        }
+        _: {
+            return "off"
+        }
+    }
+}
+
+fn MachinesIntentsFind(app MachinesApp, wanted String) Result<Machine, values.Fault> {
+    const items = app.Manager().Store().Items()
+    if wanted == "" {
+        if items.Size() == 1 return .Ok(items.At(0))
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give the machine id or name from machines_list"))
+    }
+    for m in items.Items() {
+        if m.IdValue() == wanted return .Ok(m.Clone())
+    }
+    const w = platform.CaseFold(wanted)
+    for m2 in items.Items() {
+        if platform.CaseFold(m2.Title()) == w return .Ok(m2.Clone())
+    }
+    var hit = NoMachine()
+    for m3 in items.Items() {
+        if !strings.Contains(platform.CaseFold(m3.Title()), w) continue
+        if !hit.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", wanted + " matches more than one machine; use the id"))
+        }
+        hit = m3.Clone()
+    }
+    if !hit.IsNull() return .Ok(hit)
+    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no machine " + wanted + "; see machines_list"))
+}
+
+fn MachinesIntentsPathArg(args jsondoc.Object, key String) Result<String, values.Fault> {
+    const p = MachinesIntentsText(args, key)
+    if p == "" {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give the " + key))
+    }
+    if strings.StartsWith(p, "~/") return .Ok(values.JoinPath([values.HomeDirectory(), cells.Substring(p, 2, -1)]))
+    if !strings.StartsWith(p, "/") return .Ok(values.JoinPath([values.HomeDirectory(), strings.Copy(p)]))
+    return .Ok(p)
+}
+
+fn MachinesIntentsEntry(b jsondoc.Builder, app MachinesApp, m Machine) void {
+    b.BeginObject()
+    b.SetMemberName("id")
+    b.AddStringValue(m.IdValue())
+    b.SetMemberName("name")
+    b.AddStringValue(m.Title())
+    if m.OsName() != "" {
+        b.SetMemberName("system")
+        b.AddStringValue(m.OsName())
+    }
+    b.SetMemberName("state")
+    b.AddStringValue(MachinesIntentsStateName(app.Manager().StateOf(m)))
+    b.SetMemberName("memory_gib")
+    b.AddDoubleValue(f64.From(m.MemoryMib()) / 1024.0)
+    b.SetMemberName("processors")
+    b.AddIntValue(i64.From(m.Cpus()))
+    b.SetMemberName("disk_gib")
+    b.AddIntValue(i64.From(m.DiskGib()))
+    b.SetMemberName("uefi")
+    b.AddBooleanValue(m.Uefi())
+    if m.InstallMedia() != "" {
+        b.SetMemberName("install_media")
+        b.AddStringValue(m.InstallMedia())
+    }
+    if m.Snapshots().Size() > 0 {
+        b.SetMemberName("snapshots")
+        b.BeginArray()
+        for s in m.Snapshots().Items() {
+            b.BeginObject()
+            b.SetMemberName("tag")
+            b.AddStringValue(s.Tag())
+            b.SetMemberName("name")
+            b.AddStringValue(s.Name())
+            b.SetMemberName("taken")
+            b.AddStringValue(platform.DateTimeFromUnixLocal(s.Created()).FormatIso8601())
+            b.EndObject()
+        }
+        b.EndArray()
+    }
+    b.EndObject()
+}
+
+fn MachinesIntentsOne(app MachinesApp, m Machine, undo Option<String>) jsondoc.Node {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("machine")
+    MachinesIntentsEntry(b, app, m)
+    if !undo.IsNone() {
+        b.SetMemberName("undo")
+        b.AddStringValue(cells.OrEmpty(undo))
+    }
+    b.EndObject()
+    return b.GetRoot()
+}
+
+fn MachinesIntentsSettle(c MachineController, alive bool, seconds i32) void {
+    for i in range(0, seconds * 10, 1) {
+        if c.State().Alive() == alive && c.State() != MachineState.Starting && c.State() != MachineState.Preparing return
+        fibers.Sleep(100)
+    }
+}
+
+fn parsedArguments(source String) jsondoc.Object {
+    const parser = jsondoc.NewParser()
+    const read = parser.LoadFromData(source) else { return jsondoc.NewObject() }
+    discard read
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return jsondoc.NewObject()
+    root.GetObject()
+}
+
+fn writtenNode(node jsondoc.Node) String {
+    const generator = jsondoc.NewGenerator()
+    generator.SetRoot(node)
+    generator.ToData()
+}
+
+fn intentFailure(fault values.Fault) sinty.IntentFailure {
+    if fault.Matches("GLib.IOError.NOT_FOUND") return .NotFound
+    if fault.Matches("GLib.IOError.INVALID_ARGUMENT") return .InvalidArgument
+    if fault.Matches("GLib.IOError.BUSY") return .Busy
+    if fault.Matches("GLib.IOError.PERMISSION_DENIED") return .PermissionDenied
+    .Failed
+}
+
+fn answerIntent(app MachinesApp, call sinty.AgentCall, name String) void {
+    match MachinesIntentsWork(app, name, parsedArguments(call.Arguments)) {
+        Ok(node): { sinty.ReplyIntent(call, writtenNode(node)) }
+        Err(fault): { sinty.FailIntent(call, intentFailure(fault), fault.Message) }
+    }
+}
+
+/// Adds an intent whose work may wait; the application stays until it answers.
+fn addWorkIntent(app MachinesApp, name String, description String, schema String, risk sinty.IntentRisk) void {
+    const owner = app.Clone()
+    const work = cells.Substring(name, cells.Length("machines_"), -1)
+    app.Native().AddIntent(name, description, schema, risk, fn(call sinty.AgentCall) void capture($owner, $work) {
+        const kept = sinty.KeepAgentCall(call)
+        const held = owner.Clone()
+        const named = strings.Copy(work)
+        held.Native().Hold()
+        fibers.Start(fn() void capture($kept, $held, $named) {
+            answerIntent(held, kept, named)
+            held.Native().Release()
+        })
+    })
+}
+
+fn MachinesIntentsWork(app MachinesApp, name String, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const manager = app.Manager()
+    const subject = strings.Copy(name)
+    if subject == "create" {
+        const got = MachinesIntentsPathArg(args, "image") else fault { return .Err(fault) }
+        const path = strings.Copy(got)
+        if !values.FileExists(path) {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", path + " does not exist"))
+        }
+        if !manager.Backend().Available() {
+            return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", manager.Backend().UnavailableReason()))
+        }
+        discard manager.LoadOsdb()
+        const d = Detect(path, manager.Osdb(), manager.Host().Arch(), manager.Limits())
+        const m = NewMachine()
+        const baseName = MachinesIntentsText(args, "name") if MachinesIntentsText(args, "name") != "" else (d.OsName() if d.OsName() != "" else values.BaseName(path))
+        for x in manager.Store().Items().Items() {
+            if x.Name() == baseName {
+                return .Err(values.NewFault("GLib.IOError.EXISTS", "a machine named " + baseName + " exists"))
+            }
+        }
+        m.SetName(strings.Copy(baseName))
+        m.SetOsId(d.OsId())
+        m.SetOsName(d.OsName())
+        m.SetFamily(d.Family())
+        m.SetBackend(manager.Backend().IdValue())
+        const gib = args.GetDoubleMember("memory_gib") if args.HasMember("memory_gib") else f64.From(d.MemoryMib()) / 1024.0
+        m.SetMemoryMib(values.IntOfF64(numeric.Round(numeric.Min(gib, values.RealOfI64(manager.Limits().MemoryMib()) / 1024.0) * 1024.0)))
+        if m.MemoryMib() < 256 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give at least 0.25 GiB of memory"))
+        }
+        m.SetCpus(values.IntOfI64(values.ClampI64(args.GetIntMember("processors"), 1, i64.From(manager.Limits().Cpus()))) if args.HasMember("processors") else d.Cpus())
+        m.SetDiskGib(values.IntOfI64(values.ClampI64(args.GetIntMember("disk_gib"), 1, 4096)) if args.HasMember("disk_gib") else d.DiskGib())
+        m.SetUefi((d.PreferEfi() || d.NeedsEfi()) && !manager.Host().FindFirmware().IsNull())
+        if d.IsDiskImage() {
+            m.SetSourceImage(strings.Copy(path))
+        } else {
+            m.SetInstallMedia(strings.Copy(path))
+        }
+        m.SetCreated(platform.DateTimeNowUtc().ToUnix())
+        m.SetLastUsed(m.Created())
+        const got2 = manager.Store().AllocateDir(m) else fault { return .Err(fault) }
+        const done = manager.Store().Save(m) else fault { return .Err(fault) }
+        discard done
+        const done2 = manager.BackendFor(m).Prepare(m, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done2
+        manager.Store().Load()
+        const saved = manager.Store().Find(m.IdValue())
+        if saved.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.FAILED", "the machine was not saved"))
+        }
+        const w = app.AgentWindow()
+        w.ShowPage("grid")
+        w.base().Present()
+        return .Ok(MachinesIntentsOne(app, saved, .Some("machines_delete with machine " + m.IdValue())))
+    }
+    if subject == "power" {
+        const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const c = manager.Controller(m)
+        const actionValue = MachinesIntentsText(args, "action")
+        const before = c.State()
+        if actionValue == "start" {
+            if c.State().Alive() {
+                return .Err(values.NewFault("GLib.IOError.EXISTS", m.Title() + " is already " + MachinesIntentsStateName(c.State())))
+            }
+            const w = app.AgentWindow()
+            w.OpenMachine(m)
+            w.base().Present()
+            if !c.State().Alive() && c.State() != MachineState.Starting {
+                const done = c.Start(.None) else fault { return .Err(fault) }
+                discard done
+            }
+            MachinesIntentsSettle(c, true, 30)
+            if !c.State().Alive() {
+                return .Err(values.NewFault("GLib.IOError.FAILED", m.Title() + " did not start: " + c.StatusDetail()))
+            }
+        }
+        if actionValue == "shutdown" {
+            if !c.State().Alive() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " is off"))
+            }
+            const done = c.Shutdown() else fault { return .Err(fault) }
+            discard done
+        }
+        if actionValue == "pause" {
+            if c.State() != MachineState.Running {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " is not running"))
+            }
+            const done = c.Pause() else fault { return .Err(fault) }
+            discard done
+            if c.State() != MachineState.Paused {
+                return .Err(values.NewFault("GLib.IOError.FAILED", m.Title() + " did not pause"))
+            }
+        }
+        if actionValue == "resume" {
+            if c.State() != MachineState.Paused {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " is not paused"))
+            }
+            const done = c.Resume() else fault { return .Err(fault) }
+            discard done
+            if c.State() != MachineState.Running {
+                return .Err(values.NewFault("GLib.IOError.FAILED", m.Title() + " did not resume"))
+            }
+        }
+        if actionValue != "start" && actionValue != "shutdown" && actionValue != "pause" && actionValue != "resume" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "action is start, shutdown, pause or resume"))
+        }
+        const undo = "machines_power with action shutdown" if actionValue == "start" else ("machines_power with action resume" if actionValue == "pause" else ("machines_power with action pause" if actionValue == "resume" else "machines_power with action start"))
+        const root = MachinesIntentsOne(app, m, .Some(undo + " and machine " + m.IdValue()))
+        root.GetObject().SetStringMember("was", MachinesIntentsStateName(before))
+        if actionValue == "shutdown" {
+            root.GetObject().SetStringMember("note", "the system inside was asked to shut down; it turns off when it is ready")
+        }
+        return .Ok(root)
+    }
+    if subject == "force" {
+        const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const c = manager.Controller(m)
+        const actionValue = MachinesIntentsText(args, "action")
+        if !c.State().Alive() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " is off"))
+        }
+        if actionValue == "off" {
+            const done = c.ForceOff() else fault { return .Err(fault) }
+            discard done
+            MachinesIntentsSettle(c, false, 10)
+            if c.State().Alive() {
+                return .Err(values.NewFault("GLib.IOError.FAILED", m.Title() + " is still on"))
+            }
+        } else {
+            if actionValue == "restart" {
+                const done = c.Reset() else fault { return .Err(fault) }
+                discard done
+            } else {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "action is off or restart"))
+            }
+        }
+        return .Ok(MachinesIntentsOne(app, m, .None))
+    }
+    if subject == "snapshot" {
+        const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const c = manager.Controller(m)
+        const s = NewSnapshotInfo()
+        s.SetCreated(platform.DateTimeNowUtc().ToUnix())
+        s.SetTag("snap-" + platform.DateTimeNowUtc().Format("%Y%m%d-%H%M%S"))
+        if !m.FindSnapshot(s.Tag()).IsNull() {
+            s.SetTag(s.Tag() + ("-" + format.I32(m.Snapshots().Size())))
+        }
+        s.SetName(MachinesIntentsText(args, "name") if MachinesIntentsText(args, "name") != "" else values.Replaced(platform.DateTimeNowLocal().Format("Snapshot of %e %B, %H:%M"), "  ", " "))
+        s.SetWithState(c.State().Alive())
+        const done = c.TakeSnapshot(s.Tag()) else fault { return .Err(fault) }
+        discard done
+        m.Snapshots().Add(s.Clone())
+        manager.Store().Put(m)
+        const root = MachinesIntentsOne(app, m, .Some("machines_delete_snapshot with machine " + m.IdValue() + " and snapshot " + s.Tag()))
+        root.GetObject().SetStringMember("taken", s.Tag())
+        return .Ok(root)
+    }
+    if subject == "revert" || subject == "delete_snapshot" {
+        const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const c = manager.Controller(m)
+        const tag = MachinesIntentsText(args, "snapshot")
+        var s = m.FindSnapshot(tag)
+        if s.IsNull() {
+            for x in m.Snapshots().Items() {
+                if x.Name() == tag {
+                    s = x.Clone()
+                }
+            }
+        }
+        if s.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " has no snapshot " + tag))
+        }
+        if name == "revert" {
+            const done = c.RevertSnapshot(s.Tag()) else fault { return .Err(fault) }
+            discard done
+            if c.State().Alive() {
+                app.AgentWindow().OpenMachine(m)
+            }
+        } else {
+            const done = c.DeleteSnapshot(s.Tag()) else fault { return .Err(fault) }
+            discard done
+            discard m.Snapshots().Remove(s)
+            manager.Store().Put(m)
+        }
+        return .Ok(MachinesIntentsOne(app, m, .None))
+    }
+    if subject == "screenshot" {
+        const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const c = manager.Existing(m)
+        if c.IsNull() || c.State() != MachineState.Running {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", m.Title() + " is not running"))
+        }
+        const path = m.ScreenshotPath()
+        const got2 = c.Screendump(path) else fault { return .Err(fault) }
+        if !got2 {
+            return .Err(values.NewFault("GLib.IOError.FAILED", "the screen of " + m.Title() + " could not be captured"))
+        }
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("machine")
+        b.AddStringValue(m.Title())
+        b.SetMemberName("image")
+        b.AddStringValue(path)
+        b.SetMemberName("bytes")
+        const got3 = platform.QueryInfo(platform.FileForPath(path), true) else fault { return .Err(fault) }
+        b.AddIntValue(got3.GetSize())
+        b.EndObject()
+        return .Ok(b.GetRoot())
+    }
+    const got = MachinesIntentsFind(app, MachinesIntentsText(args, "machine")) else fault { return .Err(fault) }
+    const m = got.Clone()
+    const title = m.Title()
+    const dir = m.Dir()
+    app.AgentWindow().DeleteMachine(m)
+    manager.Store().Load()
+    if !manager.Store().Find(m.IdValue()).IsNull() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", title + " is still listed"))
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("deleted")
+    b.AddStringValue(title)
+    b.SetMemberName("files_removed")
+    b.AddBooleanValue(dir == "" || !values.FileExists(dir))
+    b.EndObject()
+    return .Ok(b.GetRoot())
+}
+
+fn listMachines(app MachinesApp) jsondoc.Node {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("machines")
+    b.BeginArray()
+    for m in app.Manager().Store().Items().Items() { MachinesIntentsEntry(b, app, m) }
+    b.EndArray()
+    b.SetMemberName("backend")
+    b.AddStringValue(app.Manager().Backend().Label())
+    b.SetMemberName("hardware_acceleration")
+    b.AddBooleanValue(app.Manager().Host().KvmAvailable())
+    b.EndObject()
+    b.GetRoot()
+}
+
+/// Lets the system agent list, create and run machines.
+fn MachinesIntentsInstall(app MachinesApp) void {
+    const lister = app.Clone()
+    app.Native().AddIntent("machines_list", "The virtual machines in Machines: system, state, memory, processors, disk and snapshots.",
+        "{\"type\":\"object\",\"properties\":{}}", .Read,
+        fn(call sinty.AgentCall) void capture($lister) { sinty.ReplyIntent(call, writtenNode(listMachines(lister))) })
+    addWorkIntent(app, "machines_create", "Create a virtual machine from an installation image (.iso) or a disk image. The system is recognized and sensible memory, processors and disk are chosen unless given. It is created off.",
+        "{\"type\":\"object\",\"properties\":{\"image\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"memory_gib\":{\"type\":\"number\"},\"processors\":{\"type\":\"integer\"},\"disk_gib\":{\"type\":\"integer\"}},\"required\":[\"image\"]}", .Undoable)
+    addWorkIntent(app, "machines_power", "Start a machine and show it, ask it to shut down, pause it or resume it.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"start\",\"shutdown\",\"pause\",\"resume\"]}},\"required\":[\"action\"]}", .Undoable)
+    addWorkIntent(app, "machines_force", "Force a machine off or restart it at once, like pulling the plug. Unsaved work inside it is lost.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"},\"action\":{\"type\":\"string\",\"enum\":[\"off\",\"restart\"]}},\"required\":[\"action\"]}", .Irreversible)
+    addWorkIntent(app, "machines_snapshot", "Take a snapshot of a machine, with its running state when it is on.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}}}", .Undoable)
+    addWorkIntent(app, "machines_revert", "Bring a machine back to a snapshot. Changes made since then are lost.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"},\"snapshot\":{\"type\":\"string\"}},\"required\":[\"snapshot\"]}", .Irreversible)
+    addWorkIntent(app, "machines_delete_snapshot", "Delete a snapshot of a machine.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"},\"snapshot\":{\"type\":\"string\"}},\"required\":[\"snapshot\"]}", .Irreversible)
+    addWorkIntent(app, "machines_screenshot", "Capture the screen of a running machine to a PNG file, to look at what it shows.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"}}}", .Read)
+    addWorkIntent(app, "machines_delete", "Delete a machine with its disk and snapshots. A running machine is forced off first.",
+        "{\"type\":\"object\",\"properties\":{\"machine\":{\"type\":\"string\"}},\"required\":[\"machine\"]}", .Irreversible)
+}

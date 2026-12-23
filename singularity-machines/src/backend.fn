@@ -1,0 +1,604 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+enum MachineState {
+    Off
+    Preparing
+    Starting
+    Running
+    Paused
+    Stopping
+}
+
+methods MachineState {
+    fn Value(self) i32 {
+        match self {
+            Off: 0
+            Preparing: 1
+            Starting: 2
+            Running: 3
+            Paused: 4
+            Stopping: 5
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Preparing: {
+                return i18n.TrIn("singularity-machines", "Preparing")
+            }
+            Starting: {
+                return i18n.TrIn("singularity-machines", "Starting")
+            }
+            Running: {
+                return i18n.TrIn("singularity-machines", "Running")
+            }
+            Paused: {
+                return i18n.TrIn("singularity-machines", "Paused")
+            }
+            Stopping: {
+                return i18n.TrIn("singularity-machines", "Shutting Down")
+            }
+            _: {
+                return i18n.TrIn("singularity-machines", "Off")
+            }
+        }
+    }
+
+    fn Alive(self) bool {
+        return self.Value() == MachineState.Running.Value() || self.Value() == MachineState.Paused.Value() || self.Value() == MachineState.Stopping.Value()
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn MachineStateOf(value i32) MachineState {
+    if value == 1 return MachineState.Preparing
+    if value == 2 return MachineState.Starting
+    if value == 3 return MachineState.Running
+    if value == 4 return MachineState.Paused
+    if value == 5 return MachineState.Stopping
+    MachineState.Off
+}
+
+struct usbDeviceData {
+    sysfsName String
+    bus i32
+    address i32
+    vendorId String
+    productId String
+    label String
+    writable bool
+}
+
+struct UsbDevice implements cells.Handle<UsbDevice> {
+    cell cells.Cell<usbDeviceData>
+
+    fn Clone(self) UsbDevice { UsbDevice { cell = self.cell.Clone() } }
+
+    fn Same(self, other UsbDevice) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SysfsName(self) String { cells.Read(self.cell, fn(data usbDeviceData) String { strings.Copy(data.sysfsName) }) }
+
+    fn SetSysfsName(self, value String) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.sysfsName = strings.Copy(value) }) }
+
+    fn Bus(self) i32 { cells.Read(self.cell, fn(data usbDeviceData) i32 { data.bus }) }
+
+    fn SetBus(self, value i32) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.bus = value }) }
+
+    fn Address(self) i32 { cells.Read(self.cell, fn(data usbDeviceData) i32 { data.address }) }
+
+    fn SetAddress(self, value i32) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.address = value }) }
+
+    fn VendorId(self) String { cells.Read(self.cell, fn(data usbDeviceData) String { strings.Copy(data.vendorId) }) }
+
+    fn SetVendorId(self, value String) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.vendorId = strings.Copy(value) }) }
+
+    fn ProductId(self) String { cells.Read(self.cell, fn(data usbDeviceData) String { strings.Copy(data.productId) }) }
+
+    fn SetProductId(self, value String) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.productId = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data usbDeviceData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Writable(self) bool { cells.Read(self.cell, fn(data usbDeviceData) bool { data.writable }) }
+
+    fn SetWritable(self, value bool) void { self.cell.Edit(fn(&data usbDeviceData) void capture(value) { data.writable = value }) }
+
+    fn QdevId(self) String {
+        return "usb-" + values.PadZero(format.I32(self.Bus()), 3) + "-" + values.PadZero(format.I32(self.Address()), 3)
+    }
+}
+
+fn NoUsbDevice() UsbDevice { UsbDevice { cell = cells.NullCell<usbDeviceData>() } }
+
+fn usbDeviceFields() usbDeviceData {
+
+    usbDeviceData {
+        sysfsName = ""
+        bus = 0
+        address = 0
+        vendorId = ""
+        productId = ""
+        label = ""
+        writable = false
+    }
+}
+
+fn freshUsbDevice() UsbDevice {
+
+    UsbDevice { cell = cells.NewCell(usbDeviceFields()) }
+}
+
+fn NewUsbDevice() UsbDevice {
+    const made = freshUsbDevice()
+    made
+}
+
+fn UsbDeviceList(root String) cells.List<UsbDevice> {
+    const result = cells.Handles<UsbDevice>()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.OpenFolder(root) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const d = got.Clone()
+        var name Option<String> = .None
+        while true {
+            name = d.ReadName()
+            if !(!name.IsNone()) break
+            if strings.StartsWith(cells.OrEmpty(name), "usb") || strings.Contains(cells.OrEmpty(name), ":") continue
+            const dir = values.JoinPath([strings.Copy(root), cells.OrEmpty(name)])
+            const cls = UsbDeviceRead(dir, "bDeviceClass")
+            if cls == "09" continue
+            const dev = NewUsbDevice()
+            dev.SetSysfsName(cells.OrEmpty(name))
+            dev.SetBus(numeric.ParseInt(UsbDeviceRead(dir, "busnum")))
+            dev.SetAddress(numeric.ParseInt(UsbDeviceRead(dir, "devnum")))
+            dev.SetVendorId(UsbDeviceRead(dir, "idVendor"))
+            dev.SetProductId(UsbDeviceRead(dir, "idProduct"))
+            const product = UsbDeviceRead(dir, "product")
+            const maker = UsbDeviceRead(dir, "manufacturer")
+            if product != "" && maker != "" && !strings.StartsWith(product, maker) {
+                dev.SetLabel(maker + " " + product)
+            } else {
+                if product != "" {
+                    dev.SetLabel(strings.Copy(product))
+                } else {
+                    dev.SetLabel(dev.VendorId() + ":" + dev.ProductId())
+                }
+            }
+            const node = "/dev/bus/usb/" + values.PadZero(format.I32(dev.Bus()), 3) + "/" + values.PadZero(format.I32(dev.Address()), 3)
+            dev.SetWritable(canReadWrite(node))
+            if dev.Bus() > 0 && dev.Address() > 0 {
+                result.Add(dev.Clone())
+            }
+        }
+        break
+    }
+    result.Sort(fn(a UsbDevice, b UsbDevice) i32 {
+        strings.Compare(values.Down(a.Label()), values.Down(b.Label()))
+    })
+    return result
+}
+
+fn UsbDeviceRead(dir String, file String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        var s Option<String> = .None
+        const got = values.ReadFile(values.JoinPath([strings.Copy(dir), strings.Copy(file)])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        s = .Some(got.Text())
+        return cells.Strip(cells.OrEmpty(s))
+    }
+    match failure {
+        Some(e): {
+            return ""
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct machineControllerData {
+    attachedUsb cells.Set<String>
+    machine Machine
+    stateValue MachineState
+    statusDetail String
+    accelerated bool
+    sharedMode SharedMode
+    failedEvent cells.Signal<String>
+    stoppedEvent cells.Signal<bool>
+    noticeEvent cells.Signal<String>
+}
+
+enum machineControllerSort {
+    Plain
+    QemuController(cells.Cell<qemuControllerData>)
+    LibvirtController(cells.Cell<libvirtControllerData>)
+}
+
+methods machineControllerSort {
+    fn Clone(self) machineControllerSort {
+        match self {
+            Plain: .Plain
+            QemuController(held): .QemuController(held.Clone())
+            LibvirtController(held): .LibvirtController(held.Clone())
+        }
+    }
+
+    fn asQemuController(self, node MachineController) QemuController {
+        match self {
+            QemuController(held): QemuController { base = node.Clone() cell = held.Clone() }
+            _: NoQemuController()
+        }
+    }
+
+    fn isQemuController(self) bool {
+        match self {
+            QemuController(_held): true
+            _: false
+        }
+    }
+    fn asLibvirtController(self, node MachineController) LibvirtController {
+        match self {
+            LibvirtController(held): LibvirtController { base = node.Clone() cell = held.Clone() }
+            _: NoLibvirtController()
+        }
+    }
+
+    fn isLibvirtController(self) bool {
+        match self {
+            LibvirtController(_held): true
+            _: false
+        }
+    }
+}
+
+struct MachineController implements cells.Handle<MachineController> {
+    cell cells.Cell<machineControllerData>
+    sort machineControllerSort
+
+    fn Clone(self) MachineController { MachineController { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MachineController) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AttachedUsb(self) cells.Set<String> { cells.Read(self.cell, fn(data machineControllerData) cells.Set<String> { data.attachedUsb.Clone() }) }
+
+    fn SetAttachedUsb(self, value cells.Set<String>) void { self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.attachedUsb = value.Clone() }) }
+
+    fn Machine(self) Machine { cells.Read(self.cell, fn(data machineControllerData) Machine { data.machine.Clone() }) }
+
+    fn SetMachine(self, value Machine) void { self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.machine = value.Clone() }) }
+
+    fn State(self) MachineState { cells.Read(self.cell, fn(data machineControllerData) MachineState { data.stateValue }) }
+
+    fn SetState(self, value MachineState) void {
+        if self.State() == value return
+        self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.stateValue = value })
+        self.EmitNotice("state")
+    }
+
+    fn StatusDetail(self) String { cells.Read(self.cell, fn(data machineControllerData) String { strings.Copy(data.statusDetail) }) }
+
+    fn SetStatusDetail(self, value String) void { self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.statusDetail = strings.Copy(value) }) }
+
+    fn Accelerated(self) bool { cells.Read(self.cell, fn(data machineControllerData) bool { data.accelerated }) }
+
+    fn SetAccelerated(self, value bool) void { self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.accelerated = value }) }
+
+    fn SharedMode(self) SharedMode { cells.Read(self.cell, fn(data machineControllerData) SharedMode { data.sharedMode }) }
+
+    fn SetSharedMode(self, value SharedMode) void { self.cell.Edit(fn(&data machineControllerData) void capture(value) { data.sharedMode = value }) }
+
+    fn OnFailed(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.failedEvent.Clone() }).Connect($handler) }
+
+    fn EmitFailed(self, message String) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.failedEvent.Clone() }).Emit(message) }
+
+    fn ForgetFailed(self, id u64) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.failedEvent.Clone() }).Disconnect(id) }
+
+    fn OnStopped(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<bool> { data.stoppedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStopped(self) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<bool> { data.stoppedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStopped(self, id u64) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<bool> { data.stoppedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.failedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data machineControllerData) cells.Signal<bool> { data.stoppedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data machineControllerData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Start(self, restoreTag Option<String>) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Start(restoreTag)
+        if self.IsLibvirtController() return self.AsLibvirtController().Start(restoreTag)
+        panic("abstract")
+    }
+
+    fn Shutdown(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Shutdown()
+        if self.IsLibvirtController() return self.AsLibvirtController().Shutdown()
+        panic("abstract")
+    }
+
+    fn ForceOff(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().ForceOff()
+        if self.IsLibvirtController() return self.AsLibvirtController().ForceOff()
+        panic("abstract")
+    }
+
+    fn Pause(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Pause()
+        if self.IsLibvirtController() return self.AsLibvirtController().Pause()
+        panic("abstract")
+    }
+
+    fn Resume(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Resume()
+        if self.IsLibvirtController() return self.AsLibvirtController().Resume()
+        panic("abstract")
+    }
+
+    fn Reset(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Reset()
+        if self.IsLibvirtController() return self.AsLibvirtController().Reset()
+        panic("abstract")
+    }
+
+    fn TakeSnapshot(self, tag String) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().TakeSnapshot(tag)
+        if self.IsLibvirtController() return self.AsLibvirtController().TakeSnapshot(tag)
+        panic("abstract")
+    }
+
+    fn RevertSnapshot(self, tag String) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().RevertSnapshot(tag)
+        if self.IsLibvirtController() return self.AsLibvirtController().RevertSnapshot(tag)
+        panic("abstract")
+    }
+
+    fn DeleteSnapshot(self, tag String) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().DeleteSnapshot(tag)
+        if self.IsLibvirtController() return self.AsLibvirtController().DeleteSnapshot(tag)
+        panic("abstract")
+    }
+
+    fn Screendump(self, path String) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().Screendump(path)
+        if self.IsLibvirtController() return self.AsLibvirtController().Screendump(path)
+        panic("abstract")
+    }
+
+    fn AttachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().AttachUsb(device)
+        if self.IsLibvirtController() return self.AsLibvirtController().AttachUsb(device)
+        panic("abstract")
+    }
+
+    fn DetachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().DetachUsb(device)
+        if self.IsLibvirtController() return self.AsLibvirtController().DetachUsb(device)
+        panic("abstract")
+    }
+
+    fn EjectMedia(self) Result<bool, values.Fault> {
+        if self.IsQemuController() return self.AsQemuController().EjectMedia()
+        if self.IsLibvirtController() return self.AsLibvirtController().EjectMedia()
+        panic("abstract")
+    }
+
+    fn DisplayAddress(self) streams.Address {
+        if self.IsQemuController() return self.AsQemuController().DisplayAddress()
+        if self.IsLibvirtController() return self.AsLibvirtController().DisplayAddress()
+        panic("abstract")
+    }
+
+    fn Reconnect(self) void {
+        if self.IsQemuController() {
+            self.AsQemuController().Reconnect()
+            return
+        }
+        if self.IsLibvirtController() {
+            self.AsLibvirtController().Reconnect()
+            return
+        }
+        panic("abstract")
+    }
+
+    fn AsQemuController(self) QemuController { self.sort.asQemuController(self) }
+
+    fn IsQemuController(self) bool { self.sort.isQemuController() }
+
+    fn AsLibvirtController(self) LibvirtController { self.sort.asLibvirtController(self) }
+
+    fn IsLibvirtController(self) bool { self.sort.isLibvirtController() }
+}
+
+fn NoMachineController() MachineController { MachineController { cell = cells.NullCell<machineControllerData>() sort = .Plain } }
+
+fn machineControllerFields() machineControllerData {
+
+    machineControllerData {
+        attachedUsb = cells.TextSet()
+        machine = NoMachine()
+        stateValue = MachineState.Off
+        statusDetail = ""
+        accelerated = false
+        sharedMode = SharedMode.None
+        failedEvent = cells.NewSignal<String>()
+        stoppedEvent = cells.NewSignal<bool>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+struct machineBackendData {
+    host HostConfig
+}
+
+enum machineBackendSort {
+    Plain
+    QemuBackend(cells.Cell<qemuBackendData>)
+    LibvirtBackend(cells.Cell<libvirtBackendData>)
+}
+
+methods machineBackendSort {
+    fn Clone(self) machineBackendSort {
+        match self {
+            Plain: .Plain
+            QemuBackend(held): .QemuBackend(held.Clone())
+            LibvirtBackend(held): .LibvirtBackend(held.Clone())
+        }
+    }
+
+    fn asQemuBackend(self, node MachineBackend) QemuBackend {
+        match self {
+            QemuBackend(held): QemuBackend { base = node.Clone() cell = held.Clone() }
+            _: NoQemuBackend()
+        }
+    }
+
+    fn isQemuBackend(self) bool {
+        match self {
+            QemuBackend(_held): true
+            _: false
+        }
+    }
+    fn asLibvirtBackend(self, node MachineBackend) LibvirtBackend {
+        match self {
+            LibvirtBackend(held): LibvirtBackend { base = node.Clone() cell = held.Clone() }
+            _: NoLibvirtBackend()
+        }
+    }
+
+    fn isLibvirtBackend(self) bool {
+        match self {
+            LibvirtBackend(_held): true
+            _: false
+        }
+    }
+}
+
+struct MachineBackend implements cells.Handle<MachineBackend> {
+    cell cells.Cell<machineBackendData>
+    sort machineBackendSort
+
+    fn Clone(self) MachineBackend { MachineBackend { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MachineBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Host(self) HostConfig { cells.Read(self.cell, fn(data machineBackendData) HostConfig { data.host.Clone() }) }
+
+    fn SetHost(self, value HostConfig) void { self.cell.Edit(fn(&data machineBackendData) void capture(value) { data.host = value.Clone() }) }
+
+    fn IdValue(self) String {
+        if self.IsQemuBackend() return self.AsQemuBackend().IdValue()
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().IdValue()
+        panic("abstract")
+    }
+
+    fn Label(self) String {
+        if self.IsQemuBackend() return self.AsQemuBackend().Label()
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().Label()
+        panic("abstract")
+    }
+
+    fn Available(self) bool {
+        if self.IsQemuBackend() return self.AsQemuBackend().Available()
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().Available()
+        panic("abstract")
+    }
+
+    fn UnavailableReason(self) String {
+        if self.IsQemuBackend() return self.AsQemuBackend().UnavailableReason()
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().UnavailableReason()
+        panic("abstract")
+    }
+
+    fn Prepare(self, m Machine, cancel streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsQemuBackend() return self.AsQemuBackend().Prepare(m, cancel)
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().Prepare(m, cancel)
+        panic("abstract")
+    }
+
+    fn Controller(self, m Machine) MachineController {
+        if self.IsQemuBackend() return self.AsQemuBackend().Controller(m)
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().Controller(m)
+        panic("abstract")
+    }
+
+    fn Destroy(self, m Machine) Result<bool, values.Fault> {
+        if self.IsQemuBackend() return self.AsQemuBackend().Destroy(m)
+        if self.IsLibvirtBackend() return self.AsLibvirtBackend().Destroy(m)
+        panic("abstract")
+    }
+
+    fn AsQemuBackend(self) QemuBackend { self.sort.asQemuBackend(self) }
+
+    fn IsQemuBackend(self) bool { self.sort.isQemuBackend() }
+
+    fn AsLibvirtBackend(self) LibvirtBackend { self.sort.asLibvirtBackend(self) }
+
+    fn IsLibvirtBackend(self) bool { self.sort.isLibvirtBackend() }
+}
+
+fn NoMachineBackend() MachineBackend { MachineBackend { cell = cells.NullCell<machineBackendData>() sort = .Plain } }
+
+fn machineBackendFields() machineBackendData {
+
+    machineBackendData {
+        host = NoHostConfig()
+    }
+}
+
+fn Create(id String, host HostConfig) MachineBackend {
+    if id == "libvirt" && hasLibvirt() return NewLibvirtBackend(host).base.Clone()
+    return NewQemuBackend(host).base.Clone()
+}
+
+fn Known() cells.List<String> {
+    if hasLibvirt() return cells.TextsOf(["qemu", "libvirt"])
+    return cells.TextsOf(["qemu"])
+}
+
+fn Choose(host HostConfig) MachineBackend {
+    if host.Backend() == "libvirt" || host.Backend() == "qemu" return Create(host.Backend(), host)
+    const qemu = Create("qemu", host)
+    if qemu.Available() return qemu
+    const lv = Create("libvirt", host)
+    if lv.Available() return lv
+    return qemu
+}

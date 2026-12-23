@@ -1,0 +1,182 @@
+package main
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+/// A new empty folder of its own.
+fn scratch() String {
+    const path = values.JoinPath([values.TemporaryDirectory(), "machines-test-" + values.NewUuid()])
+    expect(gio.MkdirWithParents(path, 448) == 0)
+    path
+}
+
+fn writeFile(path String, content String) void {
+    const written = values.WriteFile(path, values.OctetsOfText(content)) else fault { panic(fault.Message) }
+    expect(written)
+}
+
+fn fixtures() String { cells.Or(values.EnvironmentText("FIXTURES"), "tests/fixtures") }
+
+fn descriptor(code String, vars String, arch String, features String) String {
+    "{\"interface-types\": [\"uefi\"], \"mapping\": {\"device\": \"flash\", \"executable\": {\"filename\": \"" + code +
+        "\", \"format\": \"raw\"}, \"nvram-template\": {\"filename\": \"" + vars +
+        "\", \"format\": \"raw\"}}, \"targets\": [{\"architecture\": \"" + arch +
+        "\", \"machines\": [\"pc-q35-*\"]}], \"features\": [" + features + "]}"
+}
+
+test "machine json roundtrip" {
+    const m = NewMachine()
+    m.SetIdValue("a1b2c3d4")
+    m.SetName("Alpine, test")
+    m.SetOsId("http://alpinelinux.org/alpinelinux/3.21")
+    m.SetOsName("Alpine Linux 3.21")
+    m.SetMemoryMib(1536)
+    m.SetCpus(3)
+    m.SetDiskGib(12)
+    m.SetUefi(true)
+    m.SetFirmwareCode("/usr/share/OVMF/OVMF_CODE_4M.fd")
+    m.SetInstallMedia("/images/alpine.iso")
+    m.SetSharedFolder("/home/user/Public")
+    m.SetResizeGuest(false)
+    m.SetCreated(1700000000)
+    const s = NewSnapshotInfo()
+    s.SetTag("snap-1")
+    s.SetName("Before update")
+    s.SetCreated(1700000100)
+    s.SetWithState(true)
+    m.Snapshots().Add(s)
+    const back = MachineParse(m.Serialize())
+    expect(!back.IsNull())
+    expect(back.IdValue() == "a1b2c3d4")
+    expect(back.Name() == "Alpine, test")
+    expect(back.OsId() == m.OsId())
+    expect(back.MemoryMib() == 1536)
+    expect(back.Cpus() == 3)
+    expect(back.DiskGib() == 12)
+    expect(back.Uefi())
+    expect(back.FirmwareCode() == "/usr/share/OVMF/OVMF_CODE_4M.fd")
+    expect(back.FirmwareFormat() == "raw")
+    expect(back.InstallMedia() == "/images/alpine.iso")
+    expect(back.SharedFolder() == "/home/user/Public")
+    expect(!back.ResizeGuest())
+    expect(back.Created() == 1700000000)
+    expect(back.Snapshots().Size() == 1)
+    expect(back.Snapshots().At(0).Tag() == "snap-1")
+    expect(back.Snapshots().At(0).Name() == "Before update")
+    expect(back.Snapshots().At(0).WithState())
+    expect(!back.FindSnapshot("snap-1").IsNull())
+    expect(back.FindSnapshot("nope").IsNull())
+}
+
+test "machine defaults and limits" {
+    const m = MachineParse("{\"id\": \"x1\", \"memory-mib\": 5, \"cpus\": 0, \"snapshots\": [{\"name\": \"no tag\"}]}")
+    expect(!m.IsNull())
+    expect(m.MemoryMib() == 128)
+    expect(m.Cpus() == 1)
+    expect(m.DiskGib() == 20)
+    expect(m.Backend() == "qemu")
+    expect(m.ResizeGuest())
+    expect(m.Snapshots().Size() == 0)
+    expect(MachineParse("{}").IsNull())
+    expect(MachineParse("not json").IsNull())
+    expect(MachineParse("[1, 2]").IsNull())
+    expect(cells.Length(MachineNewId()) == 8)
+}
+
+test "machine title" {
+    const m = NewMachine()
+    m.SetOsName("Debian 12")
+    expect(m.Title() == "Debian 12")
+    m.SetName("Server")
+    expect(m.Title() == "Server")
+}
+
+test "store save load remove" {
+    const root = values.JoinPath([scratch(), "machines"])
+    const store = NewMachineStore(root)
+    const m = NewMachine()
+    m.SetName("One")
+    m.SetLastUsed(10)
+    const folder = store.AllocateDir(m) else fault { panic(fault.Message) }
+    expect(folder == m.Dir())
+    const saved = store.Save(m) else fault { panic(fault.Message) }
+    expect(saved)
+    expect(cells.Length(m.IdValue()) == 8)
+    expect(values.IsRegularFile(m.ConfigPath()))
+    const two = NewMachine()
+    two.SetName("Two")
+    two.SetLastUsed(20)
+    store.Put(two)
+    const again = NewMachineStore(root)
+    again.Load()
+    expect(again.Items().Size() == 2)
+    expect(again.Items().At(0).Name() == "Two")
+    const found = again.Find(m.IdValue())
+    expect(!found.IsNull() && found.Name() == "One")
+    expect(found.Dir() == values.JoinPath([root, m.IdValue()]))
+    again.Remove(found)
+    expect(!values.FileExists(values.JoinPath([root, m.IdValue()])))
+    const third = NewMachineStore(root)
+    third.Load()
+    expect(third.Items().Size() == 1)
+}
+
+test "host keyfile" {
+    const cfg = NewHostConfig()
+    const kf = platform.NewKeyFile()
+    const loaded = kf.LoadFromData("[Machines]\nBackend=libvirt\nQemu=/opt/qemu/bin/qemu-system-x86_64\nFirmwareCode=/fw/CODE.fd\nFirmwareVars=/fw/VARS.fd\nOsinfoPath=/a/osinfo: /b/osinfo\nStorage=/srv/vms\nLibvirtUri=qemu:///system\n", 0) else fault { panic(fault.Message) }
+    discard loaded
+    cfg.Apply(kf)
+    expect(cfg.Backend() == "libvirt")
+    expect(cfg.Qemu() == "/opt/qemu/bin/qemu-system-x86_64")
+    expect(cfg.FirmwareCode() == "/fw/CODE.fd")
+    expect(cfg.FirmwareVars() == "/fw/VARS.fd")
+    expect(cfg.OsinfoDirs().Size() == 2)
+    expect(cfg.OsinfoDirs().At(1) == "/b/osinfo")
+    expect(cfg.StorageDir() == "/srv/vms")
+    expect(cfg.LibvirtUri() == "qemu:///system")
+    expect(HostConfigSplitDirs(":a::b:").Size() == 2)
+}
+
+test "host osinfo dirs" {
+    const cfg = NewHostConfig()
+    cfg.SetOsinfoDirs(cells.TextsOf(["/custom/osinfo"]))
+    discard gio.Setenv("OSINFO_SYSTEM_DIR", "/env/osinfo", true)
+    const dirs = cfg.EffectiveOsinfoDirs()
+    expect(dirs.At(0) == "/custom/osinfo")
+    expect(dirs.At(1) == "/env/osinfo")
+    gio.Unsetenv("OSINFO_SYSTEM_DIR")
+}
+
+test "host firmware descriptors" {
+    const dir = scratch()
+    const code = values.JoinPath([fixtures(), "fw", "CODE.fd"])
+    const vars = values.JoinPath([fixtures(), "fw", "VARS.fd"])
+    writeFile(values.JoinPath([dir, "10-secure.json"]), descriptor(code, vars, "x86_64", "\"requires-smm\", \"secure-boot\""))
+    writeFile(values.JoinPath([dir, "20-arm.json"]), descriptor(code, vars, "aarch64", ""))
+    writeFile(values.JoinPath([dir, "30-missing.json"]), descriptor("/nonexistent/CODE.fd", vars, "x86_64", ""))
+    writeFile(values.JoinPath([dir, "35-stateless.json"]), "{\"interface-types\": [\"uefi\"], \"mapping\": {\"device\": \"flash\", \"mode\": \"stateless\", \"executable\": {\"filename\": \"" + code + "\"}}, \"targets\": [{\"architecture\": \"x86_64\", \"machines\": [\"pc-q35-*\"]}]}")
+    writeFile(values.JoinPath([dir, "36-sev.json"]), descriptor(code, vars, "x86_64", "\"amd-sev\", \"amd-sev-es\""))
+    writeFile(values.JoinPath([dir, "40-plain.json"]), descriptor(code, vars, "x86_64", "\"acpi-s3\""))
+    writeFile(values.JoinPath([dir, "50-broken.json"]), "{ not json")
+    const fw = Pick(cells.TextsOf([dir]), "x86_64")
+    expect(!fw.IsNull())
+    expect(fw.Code() == code)
+    expect(fw.Vars() == vars)
+    expect(strings.EndsWith(fw.Source(), "40-plain.json"))
+    expect(Pick(cells.TextsOf([dir]), "riscv64").IsNull())
+    discard values.RemoveFile(values.JoinPath([dir, "40-plain.json"]))
+    const stateless = Pick(cells.TextsOf([dir]), "x86_64")
+    expect(!stateless.IsNull() && stateless.Vars() == "" && strings.EndsWith(stateless.Source(), "35-stateless.json"))
+    const cfg = NewHostConfig()
+    cfg.SetFirmwareDirs(cells.TextsOf([dir]))
+    cfg.SetFirmwareCode(code)
+    cfg.SetFirmwareVars("")
+    const direct = cfg.FindFirmware()
+    expect(!direct.IsNull() && direct.Code() == code && direct.Vars() == "" && direct.Source() == "config")
+    cfg.SetFirmwareCode("/nonexistent")
+    expect(cfg.FindFirmware().IsNull())
+}

@@ -1,0 +1,342 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct qmpClientEvent {
+    name String
+    data jsondoc.Object
+}
+
+struct pendingData {
+    callback SourceFunc
+    reply jsondoc.Object
+}
+
+struct Pending implements cells.Handle<Pending> {
+    cell cells.Cell<pendingData>
+
+    fn Clone(self) Pending { Pending { cell = self.cell.Clone() } }
+
+    fn Same(self, other Pending) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Callback(self) SourceFunc { cells.Read(self.cell, fn(data pendingData) SourceFunc { data.callback.Clone() }) }
+
+    fn SetCallback(self, value SourceFunc) void { self.cell.Edit(fn(&data pendingData) void capture(value) { data.callback = value.Clone() }) }
+
+    fn Reply(self) jsondoc.Object { cells.Read(self.cell, fn(data pendingData) jsondoc.Object { data.reply.Clone() }) }
+
+    fn SetReply(self, value jsondoc.Object) void { self.cell.Edit(fn(&data pendingData) void capture(value) { data.reply = value.Clone() }) }
+}
+
+fn NoPending() Pending { Pending { cell = cells.NullCell<pendingData>() } }
+
+fn pendingFields() pendingData {
+
+    pendingData {
+        callback = NoSourceFunc()
+        reply = jsondoc.NoObject()
+    }
+}
+
+fn freshPending() Pending {
+
+    Pending { cell = cells.NewCell(pendingFields()) }
+}
+
+fn NewPending() Pending {
+    const made = freshPending()
+    made
+}
+
+struct qmpClientData {
+    conn streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    cancel streams.Cancellable
+    nextId i32
+    pending cells.Map<String, Pending>
+    closed bool
+    connected bool
+    closingExpected bool
+    eventEvent cells.Signal<qmpClientEvent>
+    disconnectedEvent cells.Signal<bool>
+}
+
+struct QmpClient implements cells.Handle<QmpClient> {
+    cell cells.Cell<qmpClientData>
+
+    fn Clone(self) QmpClient { QmpClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other QmpClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Conn(self) streams.IOStream { cells.Read(self.cell, fn(data qmpClientData) streams.IOStream { data.conn.Clone() }) }
+
+    fn SetConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.conn = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data qmpClientData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data qmpClientData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data qmpClientData) streams.Cancellable { data.cancel.Clone() }) }
+
+    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.cancel = value.Clone() }) }
+
+    fn NextId(self) i32 { cells.Read(self.cell, fn(data qmpClientData) i32 { data.nextId }) }
+
+    fn SetNextId(self, value i32) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.nextId = value }) }
+
+    fn Pending(self) cells.Map<String, Pending> { cells.Read(self.cell, fn(data qmpClientData) cells.Map<String, Pending> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Map<String, Pending>) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn Closed(self) bool { cells.Read(self.cell, fn(data qmpClientData) bool { data.closed }) }
+
+    fn SetClosed(self, value bool) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.closed = value }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data qmpClientData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.connected = value }) }
+
+    fn ClosingExpected(self) bool { cells.Read(self.cell, fn(data qmpClientData) bool { data.closingExpected }) }
+
+    fn SetClosingExpected(self, value bool) void { self.cell.Edit(fn(&data qmpClientData) void capture(value) { data.closingExpected = value }) }
+
+    fn OnEvent(self, $handler fn(String, jsondoc.Object) void) u64 { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<qmpClientEvent> { data.eventEvent.Clone() }).Connect(fn(value qmpClientEvent) void capture($handler) { handler(value.name, value.data) }) }
+
+    fn EmitEvent(self, name String, data jsondoc.Object) void { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<qmpClientEvent> { data.eventEvent.Clone() }).Emit(qmpClientEvent { name = strings.Copy(name) data = data.Clone() }) }
+
+    fn ForgetEvent(self, id u64) void { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<qmpClientEvent> { data.eventEvent.Clone() }).Disconnect(id) }
+
+    fn OnDisconnected(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<bool> { data.disconnectedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitDisconnected(self) void { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<bool> { data.disconnectedEvent.Clone() }).Emit(true) }
+
+    fn ForgetDisconnected(self, id u64) void { cells.Read(self.cell, fn(data qmpClientData) cells.Signal<bool> { data.disconnectedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data qmpClientData) cells.Signal<qmpClientEvent> { data.eventEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data qmpClientData) cells.Signal<bool> { data.disconnectedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Open(self, path String) Result<bool, values.Fault> {
+        const client = streams.NewSocketClient()
+        client.SetTimeout(10)
+        const got = client.Connect(streams.UnixAddress(path), self.Cancel()) else fault { return .Err(fault) }
+        self.SetConn(got.Clone())
+        self.Conn().SetTimeout(0)
+        self.SetInput(self.Conn().Input().Clone())
+        self.Input().SetNewlineType(streams.Newline.Any)
+        self.SetOutput(self.Conn().Output())
+        const got2 = self.ReadMessage() else fault { return .Err(fault) }
+        const greeting = got2.Clone()
+        if !greeting.HasMember("QMP") {
+            return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.COMMAND", i18n.TrIn("singularity-machines", "The machine did not answer as expected.")))
+        }
+        self.SetConnected(true)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.Reader()
+        })
+        const got3 = self.Execute("qmp_capabilities", jsondoc.NoObject()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn ReadMessage(self) Result<jsondoc.Object, values.Fault> {
+        while true {
+            const got = self.Input().ReadLine(self.Cancel()) else fault { return .Err(fault) }
+            var line = cells.CopyOption(got)
+            if line.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", "closed"))
+            }
+            line = .Some(cells.Strip(cells.OrEmpty(line)))
+            if cells.IsText(line, "") continue
+            const p = jsondoc.NewParser()
+            const got2 = p.LoadFromData(cells.OrEmpty(line)) else fault { return .Err(fault) }
+            const root = p.GetRoot()
+            if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object return .Ok(root.GetObject())
+        }
+        panic("not reached")
+    }
+
+    fn Reader(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            while !self.Closed() {
+                const got = self.ReadMessage() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const msg = got.Clone()
+                if msg.HasMember("event") {
+                    self.EmitEvent(msg.GetStringMember("event"), msg.GetObjectMember("data") if msg.HasMember("data") else jsondoc.NoObject())
+                    continue
+                }
+                if !msg.HasMember("id") continue
+                const id = msg.GetStringMemberWithDefault("id", "")
+                if !self.Pending().Has(id) { continue }
+                const p = self.Pending().At(id).Clone()
+                discard self.Pending().Unset(id)
+                if !p.IsNull() {
+                    p.SetReply(msg.Clone())
+                    discard p.Callback().Call()
+                }
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(e): {
+                if !self.Closed() && !self.ClosingExpected() {
+                    values.Warn("machines: control connection lost: " + e.Message)
+                }
+            }
+            None: {}
+        }
+        self.Close()
+    }
+
+    fn Execute(self, command String, arguments jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+        if self.Output().IsNull() || self.Closed() {
+            return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", i18n.TrIn("singularity-machines", "The machine is not running.")))
+        }
+        const before = self.NextId()
+        self.SetNextId(self.NextId() + 1)
+        const id = "m" + format.I32(before)
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("execute")
+        b.AddStringValue(command)
+        if !arguments.IsNull() {
+            const node = jsondoc.NewNode(jsondoc.NodeType.Object)
+            node.SetObject(arguments)
+            b.SetMemberName("arguments")
+            b.AddValue(node)
+        }
+        b.SetMemberName("id")
+        b.AddStringValue(id)
+        b.EndObject()
+        const gen = jsondoc.NewGenerator()
+        gen.SetRoot(b.GetRoot())
+        const call = NewPending()
+        const waiting = fibers.Current()
+        const resume = NewSourceFunc(fn() bool capture($waiting) {
+            waiting.Resume()
+            false
+        })
+        call.SetCallback(resume.Clone())
+        self.Pending().Set(strings.Copy(id), call.Clone())
+        var failure Option<values.Fault> = .None
+        while true {
+            var written u64 = 0
+            var count i64 = 0
+            const got = self.Output().WriteAll(values.OctetsOfText(gen.ToData() + "\n"), &count, self.Cancel()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            written = values.UlongOfI64(count)
+            const got2 = self.Output().Flush(self.Cancel()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                discard self.Pending().Unset(id)
+                self.Close()
+                return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", i18n.TrIn("singularity-machines", "The machine is not running.")))
+            }
+            None: {}
+        }
+        fibers.Pause()
+        if call.Reply().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", i18n.TrIn("singularity-machines", "The machine stopped.")))
+        }
+        if call.Reply().HasMember("error") {
+            const err = call.Reply().GetObjectMember("error")
+            return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.COMMAND", err.GetStringMemberWithDefault("desc", command)))
+        }
+        return .Ok(call.Reply().GetMember("return").Clone() if call.Reply().HasMember("return") else jsondoc.NoNode())
+    }
+
+    fn Hmp(self, commandLine String) Result<String, values.Fault> {
+        const args = jsondoc.NewObject()
+        args.SetStringMember("command-line", commandLine)
+        const got = self.Execute("human-monitor-command", args) else fault { return .Err(fault) }
+        const r = got.Clone()
+        if !r.IsNull() && r.GetValueKind() == jsondoc.ValueKind.Text return .Ok(cells.OrEmpty(r.GetString()))
+        return .Ok("")
+    }
+
+    fn Close(self) void {
+        if self.Closed() return
+        self.SetClosed(true)
+        self.SetConnected(false)
+        self.Cancel().Cancel()
+        if !self.Conn().IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Conn().Close(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+        }
+        const waiting = cells.Handles<Pending>()
+        waiting.AddAll(self.Pending().Values())
+        self.Pending().Clear()
+        for p in waiting.Items() {
+            discard p.Callback().Call()
+        }
+        self.EmitDisconnected()
+    }
+}
+
+fn NoQmpClient() QmpClient { QmpClient { cell = cells.NullCell<qmpClientData>() } }
+
+fn qmpClientFields() qmpClientData {
+
+    qmpClientData {
+        conn = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        cancel = streams.NewCancellable()
+        nextId = 1
+        pending = cells.TextMap<Pending>(fn(value Pending) Pending { value.Clone() })
+        closed = false
+        connected = false
+        closingExpected = false
+        eventEvent = cells.NewSignal<qmpClientEvent>()
+        disconnectedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshQmpClient() QmpClient {
+
+    QmpClient { cell = cells.NewCell(qmpClientFields()) }
+}
+
+fn NewQmpClient() QmpClient {
+    const made = freshQmpClient()
+    made
+}

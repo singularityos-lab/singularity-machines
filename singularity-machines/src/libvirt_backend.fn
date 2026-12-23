@@ -1,0 +1,338 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import sit.gio as gio
+import std.format
+import std.text as strings
+
+fn DomainName(m Machine) String {
+    return "singularity-machines-" + m.IdValue()
+}
+
+fn Esc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn Build(m Machine, fw Firmware, rt RuntimePaths, kvm bool, arch String) String {
+    const windows = m.Family() == "winnt"
+    const sb = cells.NewWriter()
+    sb.Append("<domain type='" + ("kvm" if kvm else "qemu") + "'>\n")
+    sb.Append("  <name>" + Esc(DomainName(m)) + "</name>\n")
+    sb.Append("  <title>" + Esc(m.Title()) + "</title>\n")
+    sb.Append("  <memory unit='MiB'>" + format.I32(m.MemoryMib()) + "</memory>\n")
+    sb.Append("  <vcpu>" + format.I32(m.Cpus()) + "</vcpu>\n")
+    if m.Uefi() && !fw.IsNull() {
+        sb.Append("  <os>\n")
+        sb.Append("    <type arch='" + Esc(arch) + "' machine='q35'>hvm</type>\n")
+        sb.Append("    <loader readonly='yes' type='pflash'>" + Esc(fw.Code()) + "</loader>\n")
+        if fw.Vars() != "" {
+            sb.Append("    <nvram template='" + Esc(fw.Vars()) + "'>" + Esc(values.JoinPath([m.Dir(), "efivars.fd"])) + "</nvram>\n")
+        }
+        sb.Append("  </os>\n")
+    } else {
+        sb.Append("  <os>\n    <type arch='" + Esc(arch) + "' machine='q35'>hvm</type>\n  </os>\n")
+    }
+    sb.Append("  <features><acpi/><apic/><vmport state='off'/></features>\n")
+    sb.Append("  <cpu mode='" + ("host-passthrough" if kvm else "maximum") + "'/>\n")
+    sb.Append("  <clock offset='" + ("localtime" if windows else "utc") + "'/>\n")
+    if m.SharedFolder() != "" {
+        sb.Append("  <memoryBacking><source type='memfd'/><access mode='shared'/></memoryBacking>\n")
+    }
+    sb.Append("  <devices>\n")
+    sb.Append("    <disk type='file' device='disk'><driver name='qemu' type='qcow2' discard='unmap'/><source file='" + Esc(m.DiskPath()) + "'/><target dev='" + ("sda" if windows else "vda") + "' bus='" + ("sata" if windows else "virtio") + "'/><boot order='2'/></disk>\n")
+    if m.InstallMedia() != "" {
+        sb.Append("    <disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='" + Esc(m.InstallMedia()) + "'/><target dev='sdc' bus='sata'/><readonly/><boot order='1'/></disk>\n")
+    }
+    sb.Append("    <interface type='user'><model type='" + ("e1000e" if windows else "virtio") + "'/></interface>\n")
+    sb.Append("    <controller type='usb' model='qemu-xhci'/>\n")
+    sb.Append("    <input type='tablet' bus='usb'/>\n")
+    sb.Append("    <graphics type='vnc' socket='" + Esc(rt.Vnc()) + "'/>\n")
+    sb.Append("    <video><model type='" + ("vga" if windows else "virtio") + "'/></video>\n")
+    sb.Append("    <channel type='qemu-vdagent'><source><clipboard copypaste='yes'/></source><target type='virtio' name='com.redhat.spice.0'/></channel>\n")
+    sb.Append("    <rng model='virtio'><backend model='random'>/dev/urandom</backend></rng>\n")
+    if m.SharedFolder() != "" {
+        sb.Append("    <filesystem type='mount' accessmode='passthrough'><driver type='virtiofs'/><source dir='" + Esc(m.SharedFolder()) + "'/><target dir='shared'/></filesystem>\n")
+    }
+    sb.Append("  </devices>\n")
+    sb.Append("</domain>\n")
+    return sb.Text()
+}
+
+fn Hostdev(d UsbDevice) String {
+    return "<hostdev mode='subsystem' type='usb'><source><address bus='" + format.I32(d.Bus()) + "' device='" + format.I32(d.Address()) + "'/></source></hostdev>"
+}
+
+struct libvirtBackendData {
+    made bool
+}
+
+/// Runs machines through virsh.
+struct LibvirtBackend implements cells.Handle<LibvirtBackend> {
+    base MachineBackend
+    cell cells.Cell<libvirtBackendData>
+
+    fn Clone(self) LibvirtBackend { LibvirtBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other LibvirtBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn IdValue(self) String { "libvirt" }
+
+    fn Label(self) String { "libvirt" }
+
+    fn Available(self) bool { !self.base.Host().VirshBinary().IsNone() && !self.base.Host().QemuImgBinary().IsNone() }
+
+    fn UnavailableReason(self) String {
+        if self.base.Host().VirshBinary().IsNone() return i18n.TrIn("singularity-machines", "libvirt is not installed.")
+        i18n.TrIn("singularity-machines", "The qemu-img tool is not installed.")
+    }
+
+    fn Virsh(self, args cells.List<String>) Result<String, values.Fault> {
+        const argv = cells.TextsOf([cells.Or(self.base.Host().VirshBinary(), "virsh"), "-q", "-c", self.base.Host().LibvirtUri()])
+        argv.AddAll(args)
+        Run(argv, streams.NoCancellable())
+    }
+
+    fn Define(self, m Machine) Result<bool, values.Fault> {
+        const host = self.base.Host()
+        const rt = RuntimePathsForMachine(host.RuntimeRoot(), m.IdValue())
+        discard gio.MkdirWithParents(rt.Dir(), 448)
+        const firmware = if m.Uefi() { host.FindFirmware() } else { NoFirmware() }
+        const path = values.JoinPath([m.Dir(), "domain.xml"])
+        const written = values.WriteFile(path, values.OctetsOfText(Build(m, firmware, rt, host.KvmAvailable(), host.Arch()))) else fault { return .Err(fault) }
+        discard written
+        const said = self.Virsh(cells.TextsOf(["define", path])) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn Prepare(self, m Machine, cancel streams.Cancellable) Result<bool, values.Fault> {
+        const image = self.base.Host().QemuImgBinary() else { return .Err(values.NewFault("GLib.IOError.NOT_FOUND", self.UnavailableReason())) }
+        if !values.FileExists(m.DiskPath()) {
+            const args = if m.SourceImage() != "" { QemuCommandImportDiskArgs(image, m.SourceImage(), m.DiskPath()) } else { QemuCommandCreateDiskArgs(image, m.DiskPath(), m.DiskGib()) }
+            const said = Run(args, cancel) else fault { return .Err(fault) }
+            discard said
+        }
+        self.Define(m)
+    }
+
+    fn Controller(self, m Machine) MachineController { NewLibvirtController(m, self).base.Clone() }
+
+    fn Destroy(self, m Machine) Result<bool, values.Fault> {
+        discard self.Virsh(cells.TextsOf(["destroy", DomainName(m)]))
+        const said = self.Virsh(cells.TextsOf(["undefine", "--nvram", "--snapshots-metadata", DomainName(m)])) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+}
+
+fn NoLibvirtBackend() LibvirtBackend { LibvirtBackend { base = NoMachineBackend() cell = cells.NullCell<libvirtBackendData>() } }
+
+fn NewLibvirtBackend(host HostConfig) LibvirtBackend {
+    const cell = cells.NewCell<libvirtBackendData>(libvirtBackendData { made = true })
+    const base = MachineBackend { cell = cells.NewCell(machineBackendFields()) sort = .LibvirtBackend(cell.Clone()) }
+    base.SetHost(host)
+    LibvirtBackend { base = base cell = cell }
+}
+
+struct libvirtControllerData {
+    backend LibvirtBackend
+    pollId u32
+}
+
+/// Runs one machine through virsh and asks for its state every two seconds while it is on.
+struct LibvirtController implements cells.Handle<LibvirtController> {
+    base MachineController
+    cell cells.Cell<libvirtControllerData>
+
+    fn Clone(self) LibvirtController { LibvirtController { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other LibvirtController) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Backend(self) LibvirtBackend { cells.Read(self.cell, fn(data libvirtControllerData) LibvirtBackend { data.backend.Clone() }) }
+
+    fn PollId(self) u32 { cells.Read(self.cell, fn(data libvirtControllerData) u32 { data.pollId }) }
+
+    fn SetPollId(self, value u32) void { self.cell.Edit(fn(&data libvirtControllerData) void capture(value) { data.pollId = value }) }
+
+    fn name(self) String { DomainName(self.base.Machine()) }
+
+    fn virsh(self, args [String]) Result<String, values.Fault> { self.Backend().Virsh(cells.TextsOf(args)) }
+
+    fn Refresh(self) void {
+        match self.virsh(["domstate", self.name()]) {
+            Ok(said): {
+                const before = self.base.State()
+                self.base.SetState(domainState(cells.Strip(said)))
+                if before.Alive() && self.base.State() == MachineState.Off { self.base.EmitStopped() }
+            }
+            Err(_): { self.base.SetState(MachineState.Off) }
+        }
+        const off = self.base.State() == MachineState.Off
+        if off && self.PollId() != 0 {
+            discard sit.RemoveSource(self.PollId())
+            self.SetPollId(0)
+            return
+        }
+        if off || self.PollId() != 0 return
+        const owner = self.Clone()
+        self.SetPollId(sit.AddTimeoutSeconds(sit.PriorityDefault(), 2, fn() bool capture($owner) {
+            const polled = owner.Clone()
+            fibers.Start(fn() void capture($polled) { polled.Refresh() })
+            true
+        }))
+    }
+
+    fn Reconnect(self) void { self.Refresh() }
+
+    fn begin(self, restoreTag Option<String>) Result<bool, values.Fault> {
+        const defined = self.Backend().Define(self.base.Machine()) else fault { return .Err(fault) }
+        discard defined
+        const args = cells.TextsOf(["start", self.name()])
+        match restoreTag {
+            Some(tag): {
+                args.Clear()
+                args.AddAll(cells.TextsOf(["snapshot-revert", self.name(), tag, "--running"]))
+            }
+            None: {}
+        }
+        const said = self.Backend().Virsh(args) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn Start(self, restoreTag Option<String>) Result<bool, values.Fault> {
+        self.base.SetState(MachineState.Starting)
+        const started = self.begin(restoreTag) else fault {
+            self.base.SetState(MachineState.Off)
+            return .Err(fault)
+        }
+        discard started
+        self.base.Machine().SetLastUsed(platform.DateTimeNowUtc().ToUnix())
+        self.Refresh()
+        .Ok(true)
+    }
+
+    fn Shutdown(self) Result<bool, values.Fault> {
+        const said = self.virsh(["shutdown", self.name()]) else fault { return .Err(fault) }
+        discard said
+        self.base.SetState(MachineState.Stopping)
+        .Ok(true)
+    }
+
+    fn ForceOff(self) Result<bool, values.Fault> {
+        const said = self.virsh(["destroy", self.name()]) else fault { return .Err(fault) }
+        discard said
+        self.Refresh()
+        .Ok(true)
+    }
+
+    fn Pause(self) Result<bool, values.Fault> {
+        const said = self.virsh(["suspend", self.name()]) else fault { return .Err(fault) }
+        discard said
+        self.Refresh()
+        .Ok(true)
+    }
+
+    fn Resume(self) Result<bool, values.Fault> {
+        const said = self.virsh(["resume", self.name()]) else fault { return .Err(fault) }
+        discard said
+        self.Refresh()
+        .Ok(true)
+    }
+
+    fn Reset(self) Result<bool, values.Fault> {
+        const said = self.virsh(["reset", self.name()]) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn TakeSnapshot(self, tag String) Result<bool, values.Fault> {
+        const said = self.virsh(["snapshot-create-as", self.name(), tag]) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn RevertSnapshot(self, tag String) Result<bool, values.Fault> {
+        const said = self.virsh(["snapshot-revert", self.name(), tag]) else fault { return .Err(fault) }
+        discard said
+        self.Refresh()
+        .Ok(true)
+    }
+
+    fn DeleteSnapshot(self, tag String) Result<bool, values.Fault> {
+        const said = self.virsh(["snapshot-delete", self.name(), tag]) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn Screendump(self, path String) Result<bool, values.Fault> {
+        if !self.base.State().Alive() return .Ok(false)
+        const part = path + ".part"
+        const said = self.virsh(["screenshot", self.name(), part]) else fault { return .Err(fault) }
+        discard said
+        .Ok(gio.Rename(part, path) == 0)
+    }
+
+    fn hostdev(self, device UsbDevice, attach bool) Result<bool, values.Fault> {
+        const path = values.JoinPath([self.base.Machine().Dir(), "usb.xml"])
+        const written = values.WriteFile(path, values.OctetsOfText(Hostdev(device))) else fault { return .Err(fault) }
+        discard written
+        const verb = if attach { "attach-device" } else { "detach-device" }
+        const said = self.virsh([verb, self.name(), path, "--live"]) else fault { return .Err(fault) }
+        discard said
+        discard values.RemoveFile(path)
+        .Ok(true)
+    }
+
+    fn AttachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        const done = self.hostdev(device, true) else fault { return .Err(fault) }
+        discard done
+        discard self.base.AttachedUsb().Add(device.QdevId())
+        .Ok(true)
+    }
+
+    fn DetachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        const done = self.hostdev(device, false) else fault { return .Err(fault) }
+        discard done
+        discard self.base.AttachedUsb().Remove(device.QdevId())
+        .Ok(true)
+    }
+
+    fn EjectMedia(self) Result<bool, values.Fault> {
+        if !self.base.State().Alive() return .Ok(true)
+        const said = self.virsh(["change-media", self.name(), "sdc", "--eject", "--live"]) else fault { return .Err(fault) }
+        discard said
+        .Ok(true)
+    }
+
+    fn DisplayAddress(self) streams.Address {
+        if !self.base.State().Alive() return streams.NoAddress()
+        streams.UnixAddress(RuntimePathsForMachine(self.Backend().base.Host().RuntimeRoot(), self.base.Machine().IdValue()).Vnc())
+    }
+}
+
+fn domainState(said String) MachineState {
+    if said == "running" return MachineState.Running
+    if said == "paused" || said == "pmsuspended" return MachineState.Paused
+    if said == "in shutdown" return MachineState.Stopping
+    MachineState.Off
+}
+
+fn NoLibvirtController() LibvirtController { LibvirtController { base = NoMachineController() cell = cells.NullCell<libvirtControllerData>() } }
+
+fn NewLibvirtController(m Machine, backend LibvirtBackend) LibvirtController {
+    const cell = cells.NewCell<libvirtControllerData>(libvirtControllerData { backend = backend.Clone() pollId = 0 })
+    const base = MachineController { cell = cells.NewCell(machineControllerFields()) sort = .LibvirtController(cell.Clone()) }
+    base.SetMachine(m)
+    LibvirtController { base = base cell = cell }
+}

@@ -1,0 +1,545 @@
+package main
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+struct firmwareData {
+    code String
+    codeFormat String
+    vars String
+    varsFormat String
+    source String
+}
+
+struct Firmware implements cells.Handle<Firmware> {
+    cell cells.Cell<firmwareData>
+
+    fn Clone(self) Firmware { Firmware { cell = self.cell.Clone() } }
+
+    fn Same(self, other Firmware) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data firmwareData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data firmwareData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn CodeFormat(self) String { cells.Read(self.cell, fn(data firmwareData) String { strings.Copy(data.codeFormat) }) }
+
+    fn SetCodeFormat(self, value String) void { self.cell.Edit(fn(&data firmwareData) void capture(value) { data.codeFormat = strings.Copy(value) }) }
+
+    fn Vars(self) String { cells.Read(self.cell, fn(data firmwareData) String { strings.Copy(data.vars) }) }
+
+    fn SetVars(self, value String) void { self.cell.Edit(fn(&data firmwareData) void capture(value) { data.vars = strings.Copy(value) }) }
+
+    fn VarsFormat(self) String { cells.Read(self.cell, fn(data firmwareData) String { strings.Copy(data.varsFormat) }) }
+
+    fn SetVarsFormat(self, value String) void { self.cell.Edit(fn(&data firmwareData) void capture(value) { data.varsFormat = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data firmwareData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data firmwareData) void capture(value) { data.source = strings.Copy(value) }) }
+}
+
+fn NoFirmware() Firmware { Firmware { cell = cells.NullCell<firmwareData>() } }
+
+fn firmwareFields() firmwareData {
+
+    firmwareData {
+        code = ""
+        codeFormat = "raw"
+        vars = ""
+        varsFormat = "raw"
+        source = ""
+    }
+}
+
+fn freshFirmware() Firmware {
+
+    Firmware { cell = cells.NewCell(firmwareFields()) }
+}
+
+fn NewFirmware() Firmware {
+    const made = freshFirmware()
+    made
+}
+
+struct hostConfigData {
+    firmwareDirs cells.List<String>
+    osinfoDirs cells.List<String>
+    loadedFiles cells.List<String>
+    backend String
+    qemu String
+    qemuImg String
+    virtiofsd String
+    virsh String
+    libvirtUri String
+    firmwareCode String
+    firmwareVars String
+    storage String
+    kvmDevice String
+    usbRoot String
+    arch String
+}
+
+struct HostConfig implements cells.Handle<HostConfig> {
+    cell cells.Cell<hostConfigData>
+
+    fn Clone(self) HostConfig { HostConfig { cell = self.cell.Clone() } }
+
+    fn Same(self, other HostConfig) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn FirmwareDirs(self) cells.List<String> { cells.Read(self.cell, fn(data hostConfigData) cells.List<String> { data.firmwareDirs.Clone() }) }
+
+    fn SetFirmwareDirs(self, value cells.List<String>) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.firmwareDirs = value.Clone() }) }
+
+    fn OsinfoDirs(self) cells.List<String> { cells.Read(self.cell, fn(data hostConfigData) cells.List<String> { data.osinfoDirs.Clone() }) }
+
+    fn SetOsinfoDirs(self, value cells.List<String>) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.osinfoDirs = value.Clone() }) }
+
+    fn LoadedFiles(self) cells.List<String> { cells.Read(self.cell, fn(data hostConfigData) cells.List<String> { data.loadedFiles.Clone() }) }
+
+    fn SetLoadedFiles(self, value cells.List<String>) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.loadedFiles = value.Clone() }) }
+
+    fn Backend(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.backend) }) }
+
+    fn SetBackend(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.backend = strings.Copy(value) }) }
+
+    fn Qemu(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.qemu) }) }
+
+    fn SetQemu(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.qemu = strings.Copy(value) }) }
+
+    fn QemuImg(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.qemuImg) }) }
+
+    fn SetQemuImg(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.qemuImg = strings.Copy(value) }) }
+
+    fn Virtiofsd(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.virtiofsd) }) }
+
+    fn SetVirtiofsd(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.virtiofsd = strings.Copy(value) }) }
+
+    fn Virsh(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.virsh) }) }
+
+    fn SetVirsh(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.virsh = strings.Copy(value) }) }
+
+    fn LibvirtUri(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.libvirtUri) }) }
+
+    fn SetLibvirtUri(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.libvirtUri = strings.Copy(value) }) }
+
+    fn FirmwareCode(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.firmwareCode) }) }
+
+    fn SetFirmwareCode(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.firmwareCode = strings.Copy(value) }) }
+
+    fn FirmwareVars(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.firmwareVars) }) }
+
+    fn SetFirmwareVars(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.firmwareVars = strings.Copy(value) }) }
+
+    fn Storage(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.storage) }) }
+
+    fn SetStorage(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.storage = strings.Copy(value) }) }
+
+    fn KvmDevice(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.kvmDevice) }) }
+
+    fn SetKvmDevice(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.kvmDevice = strings.Copy(value) }) }
+
+    fn UsbRoot(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.usbRoot) }) }
+
+    fn SetUsbRoot(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.usbRoot = strings.Copy(value) }) }
+
+    fn Arch(self) String { cells.Read(self.cell, fn(data hostConfigData) String { strings.Copy(data.arch) }) }
+
+    fn SetArch(self, value String) void { self.cell.Edit(fn(&data hostConfigData) void capture(value) { data.arch = strings.Copy(value) }) }
+
+    fn Apply(self, kf platform.KeyFile) void {
+        var v Option<String> = .None
+        v = HostConfigGetStr(kf, "Backend")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetBackend(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "Qemu")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetQemu(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "QemuImg")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetQemuImg(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "Virtiofsd")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetVirtiofsd(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "Virsh")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetVirsh(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "LibvirtUri")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetLibvirtUri(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "FirmwareCode")
+        if !v.IsNone() {
+            self.SetFirmwareCode(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "FirmwareVars")
+        if !v.IsNone() {
+            self.SetFirmwareVars(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "Storage")
+        if !v.IsNone() {
+            self.SetStorage(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "KvmDevice")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetKvmDevice(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "UsbDevices")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetUsbRoot(cells.OrEmpty(v))
+        }
+        v = HostConfigGetStr(kf, "FirmwareDescriptors")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetFirmwareDirs(HostConfigSplitDirs(cells.OrEmpty(v)))
+        }
+        v = HostConfigGetStr(kf, "OsinfoPath")
+        if !v.IsNone() && !cells.IsText(v, "") {
+            self.SetOsinfoDirs(HostConfigSplitDirs(cells.OrEmpty(v)))
+        }
+    }
+
+    fn QemuBinary(self) Option<String> {
+        return HostConfigResolve(self.Qemu() if self.Qemu() != "" else "qemu-system-" + self.Arch())
+    }
+
+    fn QemuImgBinary(self) Option<String> {
+        return HostConfigResolve(self.QemuImg())
+    }
+
+    fn VirshBinary(self) Option<String> {
+        return HostConfigResolve(self.Virsh())
+    }
+
+    fn VirtiofsdBinary(self) Option<String> {
+        if self.Virtiofsd() != "" return HostConfigResolve(self.Virtiofsd())
+        for p in cells.TextsOf(["/usr/libexec/virtiofsd", "/usr/lib/virtiofsd", "/usr/lib/qemu/virtiofsd", "/usr/local/libexec/virtiofsd"]).Items() {
+            if values.IsExecutable(p) return .Some(strings.Copy(p))
+        }
+        return HostConfigProgram("virtiofsd")
+    }
+
+    fn SwtpmBinary(self) Option<String> {
+        return HostConfigProgram("swtpm")
+    }
+
+    fn KvmAvailable(self) bool {
+        return values.FileExists(self.KvmDevice()) && canReadWrite(self.KvmDevice())
+    }
+
+    fn StorageDir(self) String {
+        if self.Storage() != "" return self.Storage()
+        return values.JoinPath([values.UserDataDirectory(), "singularity-machines"])
+    }
+
+    fn RuntimeRoot(self) String {
+        return gio.XdgUserRuntimeDir()
+    }
+
+    fn EffectiveOsinfoDirs(self) cells.List<String> {
+        var dirs = cells.Texts()
+        for d in self.OsinfoDirs().Items() {
+            dirs.Add(strings.Copy(d))
+        }
+        const sys = values.EnvironmentText("OSINFO_SYSTEM_DIR")
+        if !sys.IsNone() && !cells.IsText(sys, "") {
+            dirs.Add(cells.OrEmpty(sys))
+        }
+        if self.OsinfoDirs().Size() == 0 && (sys.IsNone() || cells.IsText(sys, "")) {
+            dirs.Add(values.JoinPath([Datadir(), "osinfo"]))
+            if Datadir() != "/usr/share" {
+                dirs.Add("/usr/share/osinfo")
+            }
+            dirs.Add("/usr/share/libosinfo/db")
+        }
+        const local = values.EnvironmentText("OSINFO_LOCAL_DIR")
+        dirs.Add(cells.OrEmpty(cells.CopyOption(local) if !local.IsNone() && !cells.IsText(local, "") else .Some(values.JoinPath([Sysconfdir(), "osinfo"]))))
+        const user = values.EnvironmentText("OSINFO_USER_DIR")
+        dirs.Add(cells.OrEmpty(cells.CopyOption(user) if !user.IsNone() && !cells.IsText(user, "") else .Some(values.JoinPath([values.UserConfigDirectory(), "osinfo"]))))
+        return dirs.Copy()
+    }
+
+    fn EffectiveFirmwareDirs(self) cells.List<String> {
+        if self.FirmwareDirs().Size() > 0 return self.FirmwareDirs().Copy()
+        return cells.TextsOf([values.JoinPath([values.UserConfigDirectory(), "qemu", "firmware"]), values.JoinPath([Sysconfdir(), "qemu", "firmware"]), values.JoinPath([Datadir(), "qemu", "firmware"]), "/usr/share/qemu/firmware"])
+    }
+
+    fn FindFirmware(self) Firmware {
+        if self.FirmwareCode() != "" {
+            if !values.IsRegularFile(self.FirmwareCode()) return NoFirmware()
+            const f = NewFirmware()
+            f.SetCode(self.FirmwareCode())
+            f.SetVars(self.FirmwareVars() if values.IsRegularFile(self.FirmwareVars()) else "")
+            f.SetSource("config")
+            return f
+        }
+        const fw = Pick(self.EffectiveFirmwareDirs(), self.Arch())
+        if !fw.IsNull() return fw
+        return Fallback(self.Arch())
+    }
+}
+
+fn NoHostConfig() HostConfig { HostConfig { cell = cells.NullCell<hostConfigData>() } }
+
+fn hostConfigFields() hostConfigData {
+
+    hostConfigData {
+        firmwareDirs = cells.Texts()
+        osinfoDirs = cells.Texts()
+        loadedFiles = cells.Texts()
+        backend = "auto"
+        qemu = ""
+        qemuImg = "qemu-img"
+        virtiofsd = ""
+        virsh = "virsh"
+        libvirtUri = "qemu:///session"
+        firmwareCode = ""
+        firmwareVars = ""
+        storage = ""
+        kvmDevice = "/dev/kvm"
+        usbRoot = "/sys/bus/usb/devices"
+        arch = "x86_64"
+    }
+}
+
+fn freshHostConfig() HostConfig {
+
+    HostConfig { cell = cells.NewCell(hostConfigFields()) }
+}
+
+fn NewHostConfig() HostConfig {
+    const made = freshHostConfig()
+    made.SetArch(HostConfigHostArch())
+    made.SetBackend(DefaultBackend())
+    made.SetQemu(DefaultQemu())
+    made.SetFirmwareDirs(HostConfigSplitDirs(DefaultFirmwareDirs()))
+    made.SetOsinfoDirs(HostConfigSplitDirs(DefaultOsinfoDirs()))
+    made
+}
+
+fn HostConfigGroup() String { "Machines" }
+
+fn HostConfigHostArch() String {
+    const m = machineArchitecture()
+    if m == "amd64" return "x86_64"
+    if m == "arm64" return "aarch64"
+    return strings.Copy(m) if m != "" else "x86_64"
+}
+
+fn HostConfigSplitDirs(text String) cells.List<String> {
+    var result = cells.Texts()
+    for part in cells.Split(text, ":", 0).Items() {
+        const p = cells.Strip(part)
+        if p != "" {
+            result.Add(strings.Copy(p))
+        }
+    }
+    return result.Copy()
+}
+
+fn HostConfigConfigFiles() cells.List<String> {
+    var files = cells.TextsOf([values.JoinPath([Sysconfdir(), "singularity", "machines.conf"]), values.JoinPath([values.UserConfigDirectory(), "singularity", "machines.conf"])])
+    const extra = values.EnvironmentText("SINGULARITY_MACHINES_CONF")
+    if !extra.IsNone() && !cells.IsText(extra, "") {
+        files.Add(cells.OrEmpty(extra))
+    }
+    return files.Copy()
+}
+
+fn HostConfigLoad() HostConfig {
+    const cfg = NewHostConfig()
+    for path in HostConfigConfigFiles().Items() {
+        if !values.IsRegularFile(path) continue
+        const kf = platform.NewKeyFile()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = kf.LoadFromFile(path, 0) else fault {
+                failure = .Some(fault)
+                break
+            }
+            cfg.Apply(kf)
+            var files = cfg.LoadedFiles().Copy()
+            files.Add(strings.Copy(path))
+            cfg.SetLoadedFiles(files.Copy())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("machines: " + path + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+    return cfg
+}
+
+fn HostConfigGetStr(kf platform.KeyFile, key String) Option<String> {
+    var failure Option<values.Fault> = .None
+    while true {
+        if kf.HasKey(HostConfigGroup(), key) {
+            const got = kf.GetString(HostConfigGroup(), key) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return .Some(cells.Strip(got))
+        }
+        break
+    }
+    return .None
+}
+
+fn HostConfigResolve(program String) Option<String> {
+    if program == "" return .None
+    if strings.StartsWith(program, "/") {
+        return .Some(strings.Copy(program)) if values.IsExecutable(program) else .None
+    }
+    return HostConfigProgram(program)
+}
+
+fn Pick(dirs cells.List<String>, arch String) Firmware {
+    const seen = cells.TextTable()
+    for dir in dirs.Items() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = values.OpenFolder(dir) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            var name Option<String> = .None
+            while true {
+                name = d.ReadName()
+                if !(!name.IsNone()) break
+                if !strings.EndsWith(cells.OrEmpty(name), ".json") || seen.Has(cells.OrEmpty(name)) continue
+                seen.Set(cells.OrEmpty(name), values.JoinPath([strings.Copy(dir), cells.OrEmpty(name)]))
+            }
+            break
+        }
+    }
+    const names = cells.Texts()
+    names.AddAll(seen.Keys())
+    names.Sort(fn(a String, b String) i32 {
+        strings.Compare(strings.Copy(a), strings.Copy(b))
+    })
+    var stateless = NoFirmware()
+    for name in names.Items() {
+        const fw = Parse(cells.OrEmpty(seen.Get(name)), arch)
+        if fw.IsNull() continue
+        if fw.Vars() != "" return fw.Clone()
+        if stateless.IsNull() {
+            stateless = fw.Clone()
+        }
+    }
+    return stateless
+}
+
+fn HasString(arr jsondoc.Array, valueValue String) bool {
+    if arr.IsNull() return false
+    var i u32 = 0
+    while i < arr.GetLength() {
+        if arr.GetStringElement(i) == valueValue return true
+        i = values.AddU32(i, 1)
+    }
+    return false
+}
+
+fn Parse(path String, arch String) Firmware {
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = parser.GetRoot().GetObject()
+        if !HasString(root.GetArrayMember("interface-types"), "uefi") return NoFirmware()
+        const features = root.GetArrayMember("features") if root.HasMember("features") else jsondoc.NoArray()
+        for f in cells.TextsOf(["requires-smm", "secure-boot", "enrolled-keys", "amd-sev-es", "amd-sev-snp", "intel-tdx"]).Items() {
+            if HasString(features, f) return NoFirmware()
+        }
+        const mapping = root.GetObjectMember("mapping")
+        if mapping.IsNull() || mapping.GetStringMemberWithDefault("device", "") != "flash" return NoFirmware()
+        var archOk = false
+        const targets = root.GetArrayMember("targets")
+        var i u32 = 0
+        while !targets.IsNull() && i < targets.GetLength() {
+            const t = targets.GetObjectElement(i)
+            if t.GetStringMemberWithDefault("architecture", "") != arch {
+                i = values.AddU32(i, 1)
+                continue
+            }
+            const machines = t.GetArrayMember("machines")
+            var j u32 = 0
+            while !machines.IsNull() && j < machines.GetLength() {
+                const m = machines.GetStringElement(j)
+                if strings.StartsWith(m, "pc-q35") || strings.StartsWith(m, "virt") {
+                    archOk = true
+                }
+                j = values.AddU32(j, 1)
+            }
+            i = values.AddU32(i, 1)
+        }
+        if !archOk return NoFirmware()
+        const exe = mapping.GetObjectMember("executable")
+        if exe.IsNull() return NoFirmware()
+        const fw = NewFirmware()
+        fw.SetCode(exe.GetStringMemberWithDefault("filename", ""))
+        fw.SetCodeFormat(exe.GetStringMemberWithDefault("format", "raw"))
+        if mapping.HasMember("nvram-template") {
+            const nv = mapping.GetObjectMember("nvram-template")
+            fw.SetVars(nv.GetStringMemberWithDefault("filename", ""))
+            fw.SetVarsFormat(nv.GetStringMemberWithDefault("format", "raw"))
+        }
+        if fw.Code() == "" || !values.IsRegularFile(fw.Code()) return NoFirmware()
+        if fw.Vars() != "" && !values.IsRegularFile(fw.Vars()) return NoFirmware()
+        fw.SetSource(strings.Copy(path))
+        return fw
+    }
+    match failure {
+        Some(e): {
+            return NoFirmware()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn Fallback(arch String) Firmware {
+    const pairs = values.GridOf<String>(cells.TextsOf(["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd", "/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd", "/usr/share/edk2-ovmf/x64/OVMF_CODE.fd", "/usr/share/edk2-ovmf/x64/OVMF_VARS.fd", "/usr/share/qemu/edk2-x86_64-code.fd", "/usr/share/qemu/edk2-i386-vars.fd"]), 2)
+    if arch != "x86_64" return NoFirmware()
+    var i = 0
+    while i < pairs.Rows() {
+        if values.IsRegularFile(pairs.At(i, 0)) && values.IsRegularFile(pairs.At(i, 1)) {
+            const fw = NewFirmware()
+            fw.SetCode(pairs.At(i, 0))
+            fw.SetVars(pairs.At(i, 1))
+            fw.SetSource("builtin")
+            return fw.Clone()
+        }
+        i += 1
+    }
+    return NoFirmware()
+}
+
+/// Finds a program in the search path of the session.
+fn HostConfigProgram(name String) Option<String> {
+    const found = gio.FindProgramInPath(name)
+    if found == "" return .None
+    .Some(found)
+}

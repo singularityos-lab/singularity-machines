@@ -1,0 +1,508 @@
+package main
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+enum DetectionSource {
+    None
+    OsinfoMedia
+    OsinfoDistro
+    Heuristic
+}
+
+methods DetectionSource {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            OsinfoMedia: 1
+            OsinfoDistro: 2
+            Heuristic: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DetectionSourceOf(value i32) DetectionSource {
+    if value == 1 return DetectionSource.OsinfoMedia
+    if value == 2 return DetectionSource.OsinfoDistro
+    if value == 3 return DetectionSource.Heuristic
+    DetectionSource.None
+}
+
+struct detectionData {
+    osId String
+    osName String
+    family String
+    volumeId String
+    isDiskImage bool
+    source DetectionSource
+    memoryMib i32
+    cpus i32
+    diskGib i32
+    preferEfi bool
+    needsEfi bool
+}
+
+struct Detection implements cells.Handle<Detection> {
+    cell cells.Cell<detectionData>
+
+    fn Clone(self) Detection { Detection { cell = self.cell.Clone() } }
+
+    fn Same(self, other Detection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn OsId(self) String { cells.Read(self.cell, fn(data detectionData) String { strings.Copy(data.osId) }) }
+
+    fn SetOsId(self, value String) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.osId = strings.Copy(value) }) }
+
+    fn OsName(self) String { cells.Read(self.cell, fn(data detectionData) String { strings.Copy(data.osName) }) }
+
+    fn SetOsName(self, value String) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.osName = strings.Copy(value) }) }
+
+    fn Family(self) String { cells.Read(self.cell, fn(data detectionData) String { strings.Copy(data.family) }) }
+
+    fn SetFamily(self, value String) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.family = strings.Copy(value) }) }
+
+    fn VolumeId(self) String { cells.Read(self.cell, fn(data detectionData) String { strings.Copy(data.volumeId) }) }
+
+    fn SetVolumeId(self, value String) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.volumeId = strings.Copy(value) }) }
+
+    fn IsDiskImage(self) bool { cells.Read(self.cell, fn(data detectionData) bool { data.isDiskImage }) }
+
+    fn SetIsDiskImage(self, value bool) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.isDiskImage = value }) }
+
+    fn Source(self) DetectionSource { cells.Read(self.cell, fn(data detectionData) DetectionSource { data.source }) }
+
+    fn SetSource(self, value DetectionSource) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.source = value }) }
+
+    fn MemoryMib(self) i32 { cells.Read(self.cell, fn(data detectionData) i32 { data.memoryMib }) }
+
+    fn SetMemoryMib(self, value i32) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.memoryMib = value }) }
+
+    fn Cpus(self) i32 { cells.Read(self.cell, fn(data detectionData) i32 { data.cpus }) }
+
+    fn SetCpus(self, value i32) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.cpus = value }) }
+
+    fn DiskGib(self) i32 { cells.Read(self.cell, fn(data detectionData) i32 { data.diskGib }) }
+
+    fn SetDiskGib(self, value i32) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.diskGib = value }) }
+
+    fn PreferEfi(self) bool { cells.Read(self.cell, fn(data detectionData) bool { data.preferEfi }) }
+
+    fn SetPreferEfi(self, value bool) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.preferEfi = value }) }
+
+    fn NeedsEfi(self) bool { cells.Read(self.cell, fn(data detectionData) bool { data.needsEfi }) }
+
+    fn SetNeedsEfi(self, value bool) void { self.cell.Edit(fn(&data detectionData) void capture(value) { data.needsEfi = value }) }
+}
+
+fn NoDetection() Detection { Detection { cell = cells.NullCell<detectionData>() } }
+
+fn detectionFields() detectionData {
+
+    detectionData {
+        osId = ""
+        osName = ""
+        family = "linux"
+        volumeId = ""
+        isDiskImage = false
+        source = DetectionSource.None
+        memoryMib = 2048
+        cpus = 2
+        diskGib = 20
+        preferEfi = false
+        needsEfi = false
+    }
+}
+
+fn freshDetection() Detection {
+
+    Detection { cell = cells.NewCell(detectionFields()) }
+}
+
+fn NewDetection() Detection {
+    const made = freshDetection()
+    made
+}
+
+struct hostLimitsData {
+    memoryMib i64
+    cpus i32
+}
+
+struct HostLimits implements cells.Handle<HostLimits> {
+    cell cells.Cell<hostLimitsData>
+
+    fn Clone(self) HostLimits { HostLimits { cell = self.cell.Clone() } }
+
+    fn Same(self, other HostLimits) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn MemoryMib(self) i64 { cells.Read(self.cell, fn(data hostLimitsData) i64 { data.memoryMib }) }
+
+    fn SetMemoryMib(self, value i64) void { self.cell.Edit(fn(&data hostLimitsData) void capture(value) { data.memoryMib = value }) }
+
+    fn Cpus(self) i32 { cells.Read(self.cell, fn(data hostLimitsData) i32 { data.cpus }) }
+
+    fn SetCpus(self, value i32) void { self.cell.Edit(fn(&data hostLimitsData) void capture(value) { data.cpus = value }) }
+}
+
+fn NoHostLimits() HostLimits { HostLimits { cell = cells.NullCell<hostLimitsData>() } }
+
+fn hostLimitsFields() hostLimitsData {
+
+    hostLimitsData {
+        memoryMib = 8192
+        cpus = 4
+    }
+}
+
+fn freshHostLimits() HostLimits {
+
+    HostLimits { cell = cells.NewCell(hostLimitsFields()) }
+}
+
+fn NewHostLimits() HostLimits {
+    const made = freshHostLimits()
+    made
+}
+
+fn HostLimitsRead() HostLimits {
+    const l = NewHostLimits()
+    l.SetCpus(numeric.ProcessorCount())
+    var failure Option<values.Fault> = .None
+    while true {
+        var meminfo Option<String> = .None
+        const got = values.ReadFile("/proc/meminfo") else fault {
+            failure = .Some(fault)
+            break
+        }
+        meminfo = .Some(got.Text())
+        for line in cells.Split(cells.OrEmpty(meminfo), "\n", 0).Items() {
+            if strings.StartsWith(line, "MemTotal:") {
+                const kb = cells.Split(cells.Strip(cells.Substring(line, 9, -1)), " ", 0).At(0)
+                l.SetMemoryMib(numeric.ParseInt64(kb) / 1024)
+            }
+        }
+        break
+    }
+    return l
+}
+
+struct Hint {
+    Key String
+    Distro String
+    Name String
+    Family String
+    Memory i32
+    Cpus i32
+    Disk i32
+    Efi bool
+
+    fn Clone(self) Hint {
+        Hint {
+            Key = strings.Copy(self.Key)
+            Distro = strings.Copy(self.Distro)
+            Name = strings.Copy(self.Name)
+            Family = strings.Copy(self.Family)
+            Memory = self.Memory
+            Cpus = self.Cpus
+            Disk = self.Disk
+            Efi = self.Efi
+        }
+    }
+}
+
+fn ZeroHint() Hint {
+    Hint { Key = "" Distro = "" Name = "" Family = "" Memory = 0 Cpus = 0 Disk = 0 Efi = false }
+}
+
+fn valueHint(from Option<Hint>) Hint {
+    match from {
+        Some(held): held.Clone()
+        None: panic("no value")
+    }
+}
+
+fn hintsMade() cells.List<Hint> {
+    const items = cells.NewList<Hint>(fn(value Hint) Hint { value.Clone() }, fn(left Hint, right Hint) bool { false })
+    items.Add(Hint { Key = "alpine" Distro = "alpinelinux" Name = "Alpine Linux" Family = "linux" Memory = 1024 Cpus = 1 Disk = 8 Efi = false })
+    items.Add(Hint { Key = "ubuntu" Distro = "ubuntu" Name = "Ubuntu" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = true })
+    items.Add(Hint { Key = "kubuntu" Distro = "ubuntu" Name = "Kubuntu" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = true })
+    items.Add(Hint { Key = "debian" Distro = "debian" Name = "Debian" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "fedora" Distro = "fedora" Name = "Fedora" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = true })
+    items.Add(Hint { Key = "archlinux" Distro = "archlinux" Name = "Arch Linux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "arch" Distro = "archlinux" Name = "Arch Linux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "opensuse" Distro = "opensuse" Name = "openSUSE" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "linuxmint" Distro = "mint" Name = "Linux Mint" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "mint" Distro = "mint" Name = "Linux Mint" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "manjaro" Distro = "manjaro" Name = "Manjaro" Family = "linux" Memory = 4096 Cpus = 2 Disk = 30 Efi = false })
+    items.Add(Hint { Key = "pop_os" Distro = "popos" Name = "Pop!_OS" Family = "linux" Memory = 4096 Cpus = 2 Disk = 30 Efi = true })
+    items.Add(Hint { Key = "pop-os" Distro = "popos" Name = "Pop!_OS" Family = "linux" Memory = 4096 Cpus = 2 Disk = 30 Efi = true })
+    items.Add(Hint { Key = "elementary" Distro = "elementary" Name = "elementary OS" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "centos" Distro = "centos" Name = "CentOS" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "rocky" Distro = "rocky" Name = "Rocky Linux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "almalinux" Distro = "almalinux" Name = "AlmaLinux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "nixos" Distro = "nixos" Name = "NixOS" Family = "linux" Memory = 4096 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "void" Distro = "voidlinux" Name = "Void Linux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 15 Efi = false })
+    items.Add(Hint { Key = "gentoo" Distro = "gentoo" Name = "Gentoo" Family = "linux" Memory = 2048 Cpus = 2 Disk = 30 Efi = false })
+    items.Add(Hint { Key = "kali" Distro = "kali" Name = "Kali Linux" Family = "linux" Memory = 2048 Cpus = 2 Disk = 25 Efi = false })
+    items.Add(Hint { Key = "vanilla" Distro = "vanillaos" Name = "Vanilla OS" Family = "linux" Memory = 4096 Cpus = 2 Disk = 50 Efi = true })
+    items.Add(Hint { Key = "tinycore" Distro = "tinycore" Name = "Tiny Core Linux" Family = "linux" Memory = 256 Cpus = 1 Disk = 2 Efi = false })
+    items.Add(Hint { Key = "corepure64" Distro = "tinycore" Name = "Tiny Core Linux" Family = "linux" Memory = 256 Cpus = 1 Disk = 2 Efi = false })
+    items.Add(Hint { Key = "core-current" Distro = "tinycore" Name = "Tiny Core Linux" Family = "linux" Memory = 256 Cpus = 1 Disk = 2 Efi = false })
+    items.Add(Hint { Key = "freebsd" Distro = "freebsd" Name = "FreeBSD" Family = "bsd" Memory = 2048 Cpus = 2 Disk = 20 Efi = false })
+    items.Add(Hint { Key = "openbsd" Distro = "openbsd" Name = "OpenBSD" Family = "bsd" Memory = 1024 Cpus = 1 Disk = 16 Efi = false })
+    items.Add(Hint { Key = "netbsd" Distro = "netbsd" Name = "NetBSD" Family = "bsd" Memory = 1024 Cpus = 1 Disk = 16 Efi = false })
+    items.Add(Hint { Key = "win11" Distro = "win" Name = "Windows 11" Family = "winnt" Memory = 4096 Cpus = 2 Disk = 64 Efi = true })
+    items.Add(Hint { Key = "win10" Distro = "win" Name = "Windows 10" Family = "winnt" Memory = 4096 Cpus = 2 Disk = 64 Efi = false })
+    items.Add(Hint { Key = "windows" Distro = "win" Name = "Windows" Family = "winnt" Memory = 4096 Cpus = 2 Disk = 64 Efi = true })
+    items.Add(Hint { Key = "ccsa" Distro = "win" Name = "Windows" Family = "winnt" Memory = 4096 Cpus = 2 Disk = 64 Efi = true })
+    items.Add(Hint { Key = "cpba" Distro = "win" Name = "Windows" Family = "winnt" Memory = 4096 Cpus = 2 Disk = 64 Efi = true })
+    items.Clone()
+}
+
+@threadlocal
+var hintsKept cells.List<Hint> = hintsMade()
+
+fn Hints() cells.List<Hint> { hintsKept.With(fn(value cells.List<Hint>) cells.List<Hint> { value.Clone() }) }
+
+fn ReadVolumeId(path String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        const file = platform.FileForPath(path)
+        const got = streams.OpenFile(cells.OrEmpty(file.GetPath())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const stream = got.Clone()
+        const got2 = stream.Seek(i64.From(16 * 2048), streams.SeekType.Set) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pvd = values.NewOctets(2048)
+        var got3 u64 = 0
+        var count i64 = 0
+        const got4 = stream.ReadAll(pvd, &count, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        got3 = values.UlongOfI64(count)
+        const got5 = stream.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        if got3 < 72 return ""
+        if i32.From(pvd.At(0)) != 1 || i32.From(pvd.At(1)) != 67 || i32.From(pvd.At(2)) != 68 || i32.From(pvd.At(3)) != 48 || i32.From(pvd.At(4)) != 48 || i32.From(pvd.At(5)) != 49 return ""
+        const sb = cells.NewWriter()
+        for i in range(40, 72, 1) {
+            if i32.From(pvd.At(i)) == 0 break
+            sb.Append(values.ByteText(pvd.At(i)))
+        }
+        const v = cells.Strip(sb.Text())
+        return strings.Copy(v) if values.IsUtf8(v) else ""
+    }
+    match failure {
+        Some(e): {
+            return ""
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn LooksLikeDiskImage(path String) bool {
+    const lower = values.Down(path)
+    for ext in cells.TextsOf([".qcow2", ".qcow", ".img", ".raw", ".vmdk", ".vdi", ".vhd", ".vhdx"]).Items() {
+        if strings.EndsWith(lower, ext) return true
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = streams.OpenFile(cells.OrEmpty(platform.FileForPath(path).GetPath())) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const stream = got.Clone()
+        const head = values.NewOctets(4)
+        var got2 u64 = 0
+        var count i64 = 0
+        const got3 = stream.ReadAll(head, &count, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        got2 = values.UlongOfI64(count)
+        const got4 = stream.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        if got2 == 4 && i32.From(head.At(0)) == 81 && i32.From(head.At(1)) == 70 && i32.From(head.At(2)) == 73 && i32.From(head.At(3)) == 0xfb return true
+        break
+    }
+    return false
+}
+
+fn VersionIn(text String) Option<String> {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("(?:^|[^0-9A-Za-z])([0-9]+(?:\\.[0-9]+)*)(?:[^0-9]|$)", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        var mi = platform.NoMatchInfo()
+        const found = re.Match(text)
+        mi = found.Clone()
+        if found.Matches() return mi.Fetch(1)
+        break
+    }
+    return .None
+}
+
+fn ContainsWord(haystack String, key String) bool {
+    var at = 0
+    while true {
+        at = cells.IndexOf(haystack, key, at)
+        if !(at >= 0) break
+        const left = at == 0 || !cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(haystack, at - 1))))
+        const end = at + cells.Length(key)
+        const right = end >= cells.Length(haystack) || !cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(haystack, end))))
+        if left && right return true
+        at = end
+    }
+    return false
+}
+
+fn HintFor(text String, &distro String, &name String, &family String, &memory i32, &cpus i32, &disk i32, &efi bool) bool {
+    const lower = values.Down(text)
+    for h in Hints().Items() {
+        if ContainsWord(lower, h.Key) || cells.Length(h.Key) > 5 && strings.Contains(lower, h.Key) {
+            distro = strings.Copy(h.Distro)
+            name = strings.Copy(h.Name)
+            family = strings.Copy(h.Family)
+            memory = h.Memory
+            cpus = h.Cpus
+            disk = h.Disk
+            efi = h.Efi
+            return true
+        }
+    }
+    family = ""
+    name = strings.Copy(family)
+    distro = strings.Copy(name)
+    disk = 0
+    cpus = (disk + 0)
+    memory = (cpus + 0)
+    efi = false
+    return false
+}
+
+fn RoundMemory(mib i64) i32 {
+    if mib <= 512 return 512
+    return values.IntOfI64((mib + 255) / 256 * 256)
+}
+
+fn Detect(path String, db OsDatabase, arch String, limits HostLimits) Detection {
+    const d = NewDetection()
+    d.SetIsDiskImage(LooksLikeDiskImage(path))
+    if !d.IsDiskImage() {
+        d.SetVolumeId(ReadVolumeId(path))
+    }
+    var baseName = values.BaseName(path)
+    const dot = values.LastIndexOfChar(baseName, 46, 0)
+    if dot > 0 {
+        baseName = cells.Substring(baseName, 0, dot)
+    }
+    var os = NoOsInfo()
+    if !db.IsNull() && d.VolumeId() != "" {
+        os = db.MatchVolume(d.VolumeId(), arch)
+        if !os.IsNull() {
+            d.SetSource(DetectionSource.OsinfoMedia)
+        }
+    }
+    var distro Option<String> = .None
+    var hname Option<String> = .None
+    var family Option<String> = .None
+    var memory = 0
+    var cpus = 0
+    var disk = 0
+    var efi = false
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    const outcome = HintFor(d.VolumeId() + " " + baseName, &result, &result2, &result3, &memory, &cpus, &disk, &efi)
+    distro = .Some(strings.Copy(result))
+    hname = .Some(strings.Copy(result2))
+    family = .Some(strings.Copy(result3))
+    const hinted = outcome
+    var version = VersionIn(d.VolumeId() if d.VolumeId() != "" else strings.Copy(baseName))
+    if version.IsNone() && d.VolumeId() != "" {
+        version = VersionIn(baseName)
+    }
+    if os.IsNull() && hinted && !db.IsNull() {
+        if !version.IsNone() {
+            os = db.LatestOfDistro(cells.OrEmpty(distro), version)
+            if os.IsNull() && strings.Contains(cells.OrEmpty(version), ".") {
+                const parts = cells.Split(cells.OrEmpty(version), ".", 0)
+                os = db.LatestOfDistro(cells.OrEmpty(distro), .Some(parts.At(0) + "." + parts.At(1)))
+            }
+        }
+        if !os.IsNull() {
+            d.SetSource(DetectionSource.OsinfoMedia)
+        } else {
+            os = db.LatestOfDistro(cells.OrEmpty(distro), .None)
+            if !os.IsNull() {
+                d.SetSource(DetectionSource.OsinfoDistro)
+            }
+        }
+    }
+    if !os.IsNull() {
+        d.SetOsId(os.IdValue())
+        d.SetFamily(cells.OrEmpty(.Some(os.Family()) if os.Family() != "" else cells.CopyOption(family)))
+        if d.Source() == DetectionSource.OsinfoDistro {
+            d.SetOsName(cells.OrEmpty(.Some(cells.OrEmpty(hname) + " " + cells.OrEmpty(version)) if !version.IsNone() else cells.CopyOption(hname)))
+        } else {
+            d.SetOsName(os.Name())
+        }
+        const ram = db.ResolvedRam(os)
+        const storage = db.ResolvedStorage(os)
+        const ncpu = db.ResolvedCpus(os)
+        d.SetMemoryMib(RoundMemory(ram / i64.From(1024 * 1024)) if ram > 0 else (memory if hinted else 2048))
+        d.SetDiskGib(values.IntOfI64(values.MaxLong(storage / i64.From(1024 * 1024 * 1024), 4)) if storage > 0 else (disk if hinted else 20))
+        d.SetCpus(ncpu if ncpu > 0 else (cpus if hinted else 2))
+        d.SetPreferEfi(os.Efi() || efi)
+        d.SetNeedsEfi(os.BiosUnsupported())
+        if strings.StartsWith(d.Family(), "win") {
+            d.SetFamily("winnt")
+        }
+    } else {
+        if hinted {
+            d.SetSource(DetectionSource.Heuristic)
+            d.SetOsId(cells.OrEmpty(distro))
+            d.SetOsName(cells.OrEmpty(.Some(cells.OrEmpty(hname) + " " + cells.OrEmpty(version)) if !version.IsNone() && !cells.IsText(family, "winnt") else cells.CopyOption(hname)))
+            d.SetFamily(cells.OrEmpty(family))
+            d.SetMemoryMib(memory)
+            d.SetCpus(cpus)
+            d.SetDiskGib(disk)
+            d.SetPreferEfi(efi)
+        } else {
+            d.SetSource(DetectionSource.None)
+            d.SetOsName("")
+        }
+    }
+    if d.Family() == "linux" && d.Cpus() < 2 && limits.Cpus() >= 4 {
+        d.SetCpus(2)
+    }
+    d.SetMemoryMib(values.IntOfI64(values.MinLong(i64.From(d.MemoryMib()), values.MaxLong(512, limits.MemoryMib() / 2))))
+    d.SetCpus(numeric.MinInt(d.Cpus(), numeric.MaxInt(1, limits.Cpus())))
+    return d
+}

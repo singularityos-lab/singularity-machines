@@ -1,0 +1,875 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import sit.gio as gio
+import std.text as strings
+
+struct qemuBackendData {
+    made bool
+}
+
+struct QemuBackend implements cells.Handle<QemuBackend> {
+    base MachineBackend
+    cell cells.Cell<qemuBackendData>
+
+    fn Clone(self) QemuBackend { QemuBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other QemuBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String {
+        return "qemu"
+    }
+
+    fn Label(self) String {
+        return "QEMU"
+    }
+
+    fn Available(self) bool {
+        return !self.base.Host().QemuBinary().IsNone() && !self.base.Host().QemuImgBinary().IsNone()
+    }
+
+    fn UnavailableReason(self) String {
+        if self.base.Host().QemuBinary().IsNone() {
+            return i18n.Fill1(i18n.TrIn("singularity-machines", "QEMU is not installed. Install the package that provides %s."), (self.base.Host().Qemu() if self.base.Host().Qemu() != "" else "qemu-system-" + self.base.Host().Arch()))
+        }
+        if self.base.Host().QemuImgBinary().IsNone() return i18n.TrIn("singularity-machines", "The qemu-img tool is not installed.")
+        return ""
+    }
+
+    fn Prepare(self, m Machine, cancel streams.Cancellable) Result<bool, values.Fault> {
+        const img = self.base.Host().QemuImgBinary()
+        if img.IsNone() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", self.UnavailableReason()))
+        }
+        if !values.FileExists(m.DiskPath()) {
+            if m.SourceImage() != "" {
+                const partial = m.DiskPath() + ".part"
+                discard values.RemoveFile(partial)
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = Run(QemuCommandImportDiskArgs(cells.OrEmpty(img), m.SourceImage(), partial), cancel) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        discard values.RemoveFile(partial)
+                        return .Err(e.Clone())
+                    }
+                    None: {}
+                }
+                discard values.RenameFile(partial, m.DiskPath())
+            } else {
+                const got = Run(QemuCommandCreateDiskArgs(cells.OrEmpty(img), m.DiskPath(), m.DiskGib()), cancel) else fault { return .Err(fault) }
+            }
+        }
+        if m.Uefi() {
+            const got = self.EnsureVars(m) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn EnsureVars(self, m Machine) Result<Firmware, values.Fault> {
+        if m.FirmwareCode() != "" && values.IsRegularFile(m.FirmwareCode()) {
+            const kept = NewFirmware()
+            kept.SetCode(m.FirmwareCode())
+            kept.SetCodeFormat(m.FirmwareFormat())
+            kept.SetVars(m.VarsPath() if values.FileExists(m.VarsPath()) else "")
+            kept.SetSource("machine")
+            return .Ok(kept)
+        }
+        const fw = self.base.Host().FindFirmware()
+        if fw.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-machines", "No UEFI firmware. Install OVMF or set FirmwareCode in machines.conf.")))
+        }
+        if fw.Vars() != "" && !values.FileExists(m.VarsPath()) {
+            const got = Run(QemuCommandVarsArgs(cells.Or(self.base.Host().QemuImgBinary(), "qemu-img"), fw, m.VarsPath()), streams.NoCancellable()) else fault { return .Err(fault) }
+        }
+        m.SetFirmwareCode(fw.Code())
+        m.SetFirmwareFormat(fw.CodeFormat())
+        return .Ok(fw)
+    }
+
+    fn Controller(self, m Machine) MachineController {
+        return NewQemuController(m, self).base.Clone()
+    }
+
+    fn Destroy(self, m Machine) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+}
+
+fn NoQemuBackend() QemuBackend { QemuBackend { base = NoMachineBackend() cell = cells.NullCell<qemuBackendData>() } }
+
+fn qemuBackendFields() qemuBackendData {
+
+    qemuBackendData {
+        made = true
+    }
+}
+
+fn freshQemuBackend() QemuBackend {
+    const cell0 = cells.NewCell(qemuBackendFields())
+    QemuBackend { base = MachineBackend { cell = cells.NewCell(machineBackendFields()) sort = .QemuBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewQemuBackend(host HostConfig) QemuBackend {
+    const made = freshQemuBackend()
+    made.base.SetHost(host.Clone())
+    made
+}
+
+struct qemuControllerData {
+    qmp QmpClient
+    marker String
+    backend QemuBackend
+    runtime RuntimePaths
+}
+
+struct QemuController implements cells.Handle<QemuController> {
+    base MachineController
+    cell cells.Cell<qemuControllerData>
+
+    fn Clone(self) QemuController { QemuController { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other QemuController) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Qmp(self) QmpClient { cells.Read(self.cell, fn(data qemuControllerData) QmpClient { data.qmp.Clone() }) }
+
+    fn SetQmp(self, value QmpClient) void { self.cell.Edit(fn(&data qemuControllerData) void capture(value) { data.qmp = value.Clone() }) }
+
+    fn Marker(self) String { cells.Read(self.cell, fn(data qemuControllerData) String { strings.Copy(data.marker) }) }
+
+    fn SetMarker(self, value String) void { self.cell.Edit(fn(&data qemuControllerData) void capture(value) { data.marker = strings.Copy(value) }) }
+
+    fn Backend(self) QemuBackend { cells.Read(self.cell, fn(data qemuControllerData) QemuBackend { data.backend.Clone() }) }
+
+    fn SetBackend(self, value QemuBackend) void { self.cell.Edit(fn(&data qemuControllerData) void capture(value) { data.backend = value.Clone() }) }
+
+    fn Runtime(self) RuntimePaths { cells.Read(self.cell, fn(data qemuControllerData) RuntimePaths { data.runtime.Clone() }) }
+
+    fn SetRuntime(self, value RuntimePaths) void { self.cell.Edit(fn(&data qemuControllerData) void capture(value) { data.runtime = value.Clone() }) }
+
+    fn SetStateFrom(self, status String) void {
+        if status == "paused" || status == "suspended" || status == "save-vm" || status == "restore-vm" {
+            self.base.SetState(MachineState.Paused)
+        } else {
+            if status == "shutdown" {
+                self.base.SetState(MachineState.Stopping)
+            } else {
+                self.base.SetState(MachineState.Running)
+            }
+        }
+    }
+
+    fn CleanRuntime(self) void {
+        for f in cells.TextsOf([self.Runtime().Qmp(), self.Runtime().Vnc(), self.Runtime().Pid(), self.Runtime().FsSocket(), self.Runtime().FsPid(), self.Runtime().FsSocket() + ".pid", self.Runtime().TpmSocket(), self.Runtime().TpmPid()]).Items() {
+            discard values.RemoveFile(f)
+        }
+        discard values.RemoveFile(self.Runtime().Dir())
+    }
+
+    fn AttachQmp(self, attempts i32) Result<bool, values.Fault> {
+        var last = values.NoFault()
+        for i in range(0, attempts, 1) {
+            const c = NewQmpClient()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = c.Open(self.Runtime().Qmp()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                self.SetQmp(c.Clone())
+                const owner = self.Clone()
+                discard c.OnEvent(fn(value1 String, value2 jsondoc.Object) void capture($owner) { discard owner.OnEvent(value1, value2) })
+                const owner3 = self.Clone()
+                const c2 = c.Clone()
+                discard c.OnDisconnected(fn() void capture($owner3, $c2) {
+                    if owner3.Qmp().Same(c2) {
+                        const owner2 = owner3.Clone()
+                        fibers.Start(fn() void capture($owner2) {
+                            owner2.Lost()
+                        })
+                    }
+                })
+                const got = c.Execute("query-status", jsondoc.NoObject()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const st = got.Clone()
+                if !st.IsNull() && st.GetNodeType() == jsondoc.NodeType.Object {
+                    self.SetStateFrom(st.GetObject().GetStringMemberWithDefault("status", "running"))
+                } else {
+                    self.base.SetState(MachineState.Running)
+                }
+                const got2 = c.Execute("query-kvm", jsondoc.NoObject()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const kvm = got2.Clone()
+                self.base.SetAccelerated(!kvm.IsNull() && kvm.GetObject().GetBooleanMemberWithDefault("enabled", false))
+                return .Ok(true)
+            }
+            match failure {
+                Some(e): {
+                    last = e.Clone()
+                    Sleep(150)
+                }
+                None: {}
+            }
+        }
+        const found = last.Clone()
+        return .Err(found.Clone() if !found.IsNull() else values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", i18n.TrIn("singularity-machines", "The machine did not answer.")))
+    }
+
+    fn OnEvent(self, name String, data jsondoc.Object) void {
+        if name == "STOP" {
+            if self.base.State() != MachineState.Stopping {
+                self.base.SetState(MachineState.Paused)
+            }
+        }
+        if name == "RESUME" {
+            self.base.SetState(MachineState.Running)
+        }
+        if name == "SHUTDOWN" || name == "POWERDOWN" {
+            self.base.SetState(MachineState.Stopping)
+        }
+    }
+
+    fn Lost(self) void {
+        self.SetQmp(NoQmpClient())
+        const pid = ReadPid(self.Runtime().Pid())
+        var i = 0
+        while i < 30 && OwnsPid(pid, self.Marker()) {
+            Sleep(100)
+            i += 1
+        }
+        if OwnsPid(pid, self.Marker()) && values.FileExists(self.Runtime().Qmp()) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.AttachQmp(10) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                return
+            }
+            match failure {
+                Some(e): {
+                    values.Warn("machines: " + self.base.Machine().IdValue() + " still runs but does not answer: " + e.Message)
+                    return
+                }
+                None: {}
+            }
+        }
+        self.OnGone()
+    }
+
+    fn OnGone(self) void {
+        self.SetQmp(NoQmpClient())
+        self.base.AttachedUsb().Clear()
+        const fs = ReadPid(self.Runtime().FsPid())
+        if OwnsPid(fs, self.Runtime().FsSocket()) {
+            terminate(fs)
+        }
+        self.StopSwtpm()
+        self.CleanRuntime()
+        self.base.SetState(MachineState.Off)
+        self.base.SetStatusDetail("")
+        self.base.EmitStopped()
+    }
+
+    fn Reconnect(self) void {
+        const pid = ReadPid(self.Runtime().Pid())
+        if !OwnsPid(pid, self.Marker()) || !values.FileExists(self.Runtime().Qmp()) {
+            if values.IsDirectory(self.Runtime().Dir()) && !OwnsPid(pid, self.Marker()) {
+                self.CleanRuntime()
+            }
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.AttachQmp(3) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const fsd = OwnsPid(ReadPid(self.Runtime().FsPid()), self.Runtime().FsSocket())
+            self.base.SetSharedMode(SharedMode.Virtiofs if fsd else (SharedMode.Ninep if self.base.Machine().SharedFolder() != "" else SharedMode.None))
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("machines: cannot reconnect to " + self.base.Machine().IdValue() + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn StartVirtiofsd(self, binary String) Result<bool, values.Fault> {
+        discard values.RemoveFile(self.Runtime().FsSocket())
+        const argv = QemuCommandVirtiofsdArgs(binary, self.Runtime().FsSocket(), self.base.Machine().SharedFolder())
+        const launcher = streams.NewSubprocessLauncher((8 | 32) | 2)
+        launcher.SetOwnSession()
+        const got = launcher.Spawnv(argv) else fault { return .Err(fault) }
+        const proc = got.Clone()
+        const pid = proc.Identifier()
+        if !pid.IsNone() {
+            const done = values.WriteFile(self.Runtime().FsPid(), values.OctetsOfText(cells.OrEmpty(pid))) else fault { return .Err(fault) }
+            discard done
+        }
+        for i in range(0, 100, 1) {
+            if values.FileExists(self.Runtime().FsSocket()) return .Ok(true)
+            if proc.Identifier().IsNone() break
+            Sleep(50)
+        }
+        if !values.FileExists(self.Runtime().FsSocket()) {
+            proc.ForceExit()
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-machines", "The shared folder service did not start.")))
+        }
+        .Ok(true)
+    }
+
+    fn StopSwtpm(self) void {
+        const tpm = ReadPid(self.Runtime().TpmPid())
+        if OwnsPid(tpm, self.Runtime().TpmSocket()) {
+            terminate(tpm)
+        }
+    }
+
+    fn StartSwtpm(self, binary String) Result<bool, values.Fault> {
+        discard gio.MkdirWithParents(self.base.Machine().TpmStateDir(), 448)
+        discard values.RemoveFile(self.Runtime().TpmSocket())
+        const got = Run(QemuCommandSwtpmArgs(binary, self.Runtime().TpmSocket(), self.base.Machine().TpmStateDir(), self.Runtime().TpmPid()), streams.NoCancellable()) else fault { return .Err(fault) }
+        var i = 0
+        while i < 100 && !values.FileExists(self.Runtime().TpmSocket()) {
+            Sleep(50)
+            i += 1
+        }
+        if !values.FileExists(self.Runtime().TpmSocket()) {
+            return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-machines", "The TPM emulator did not start.")))
+        }
+        .Ok(true)
+    }
+
+    fn Start(self, restoreTag Option<String>) Result<bool, values.Fault> {
+        if self.base.State().Alive() || self.base.State() == MachineState.Starting return .Ok(true)
+        const host = self.Backend().base.Host()
+        const qemu = host.QemuBinary()
+        if qemu.IsNone() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", self.Backend().UnavailableReason()))
+        }
+        self.base.SetState(MachineState.Starting)
+        var failure Option<values.Fault> = .None
+        while true {
+            if !self.Runtime().Fits() {
+                failure = .Some(values.NewFault("GLib.IOError.FILENAME_TOO_LONG", i18n.TrIn("singularity-machines", "The runtime folder path is too long for the control sockets.")))
+                break
+            }
+            discard gio.MkdirWithParents(self.Runtime().Dir(), 448)
+            for f in cells.TextsOf([self.Runtime().Qmp(), self.Runtime().Vnc(), self.Runtime().Pid()]).Items() {
+                discard values.RemoveFile(f)
+            }
+            if !values.FileExists(self.base.Machine().DiskPath()) {
+                const done = self.Backend().Prepare(self.base.Machine(), streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if self.base.Machine().InstallMedia() != "" && !values.IsRegularFile(self.base.Machine().InstallMedia()) {
+                failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-machines", "The installation image %s is missing. Remove it from the machine or put it back."), values.BaseName(self.base.Machine().InstallMedia()))))
+                break
+            }
+            var fw = NoFirmware()
+            if self.base.Machine().Uefi() {
+                const got = self.Backend().EnsureVars(self.base.Machine()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                fw = got.Clone()
+            }
+            self.base.SetSharedMode(SharedMode.None)
+            if self.base.Machine().SharedFolder() != "" && values.IsDirectory(self.base.Machine().SharedFolder()) {
+                const fsd = host.VirtiofsdBinary()
+                if !fsd.IsNone() {
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const done = self.StartVirtiofsd(cells.OrEmpty(fsd)) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done
+                        self.base.SetSharedMode(SharedMode.Virtiofs)
+                        break
+                    }
+                    match failure2 {
+                        Some(e): {
+                            values.Warn("machines: virtiofsd: " + e.Message)
+                            self.base.SetSharedMode(SharedMode.Ninep)
+                        }
+                        None: {}
+                    }
+                } else {
+                    self.base.SetSharedMode(SharedMode.Ninep)
+                }
+            }
+            if self.base.Machine().IsSinty() && self.base.Machine().ForwardForGuest(5555) == 0 {
+                const port = FreePort(5555)
+                if port > 0 {
+                    self.base.Machine().Forwards().Add("tcp:" + format.I32(port) + ":5555")
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const done = values.WriteFile(self.base.Machine().ConfigPath(), values.OctetsOfText(self.base.Machine().Serialize())) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done
+                        break
+                    }
+                    match failure2 {
+                        Some(e): {
+                            values.Warn("machines: " + e.Message)
+                        }
+                        None: {}
+                    }
+                }
+            }
+            if self.base.Machine().Tpm() {
+                const swtpm = host.SwtpmBinary()
+                if swtpm.IsNone() {
+                    failure = .Some(values.NewFault("GLib.IOError.NOT_FOUND", i18n.TrIn("singularity-machines", "This machine needs a TPM, and swtpm is not installed.")))
+                    break
+                }
+                const done = self.StartSwtpm(cells.OrEmpty(swtpm)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            const cmd = NewQemuCommand()
+            cmd.SetBinary(cells.OrEmpty(qemu))
+            cmd.SetTpm(self.base.Machine().Tpm())
+            cmd.SetArch(host.Arch())
+            cmd.SetKvm(host.KvmAvailable())
+            cmd.SetFirmware(fw.Clone())
+            cmd.SetShared(self.base.SharedMode())
+            cmd.SetLoadvm(cells.Or(restoreTag, ""))
+            const got = Run(cmd.Build(self.base.Machine(), self.Runtime()), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done = self.AttachQmp(40) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.base.Machine().SetLastUsed(platform.DateTimeNowUtc().ToUnix())
+            break
+        }
+        match failure {
+            Some(e): {
+                const fs = ReadPid(self.Runtime().FsPid())
+                if OwnsPid(fs, self.Runtime().FsSocket()) {
+                    terminate(fs)
+                }
+                self.StopSwtpm()
+                if self.Qmp().IsNull() {
+                    self.CleanRuntime()
+                    self.base.SetState(MachineState.Off)
+                }
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Require(self) Result<QmpClient, values.Fault> {
+        if self.Qmp().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Machines.QmpError.CLOSED", i18n.TrIn("singularity-machines", "The machine is not running.")))
+        }
+        return .Ok(self.Qmp())
+    }
+
+    fn Shutdown(self) Result<bool, values.Fault> {
+        const got = self.Require() else fault { return .Err(fault) }
+        const c = got.Clone()
+        const got2 = c.Execute("system_powerdown", jsondoc.NoObject()) else fault { return .Err(fault) }
+        self.base.SetState(MachineState.Stopping)
+        .Ok(true)
+    }
+
+    fn ForceOff(self) Result<bool, values.Fault> {
+        if !self.Qmp().IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                self.Qmp().SetClosingExpected(true)
+                const got = self.Qmp().Execute("quit", jsondoc.NoObject()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return .Ok(true)
+            }
+        }
+        const pid = ReadPid(self.Runtime().Pid())
+        if OwnsPid(pid, self.Marker()) {
+            terminate(pid)
+        }
+        .Ok(true)
+    }
+
+    fn Pause(self) Result<bool, values.Fault> {
+        const got = self.Require() else fault { return .Err(fault) }
+        const got2 = got.Execute("stop", jsondoc.NoObject()) else fault { return .Err(fault) }
+        self.base.SetState(MachineState.Paused)
+        .Ok(true)
+    }
+
+    fn Resume(self) Result<bool, values.Fault> {
+        const got = self.Require() else fault { return .Err(fault) }
+        const got2 = got.Execute("cont", jsondoc.NoObject()) else fault { return .Err(fault) }
+        self.base.SetState(MachineState.Running)
+        .Ok(true)
+    }
+
+    fn Reset(self) Result<bool, values.Fault> {
+        const got = self.Require() else fault { return .Err(fault) }
+        const got2 = got.Execute("system_reset", jsondoc.NoObject()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Images(self) cells.List<String> {
+        var list = cells.TextsOf([self.base.Machine().DiskPath()])
+        if self.base.Machine().Uefi() && values.FileExists(self.base.Machine().VarsPath()) {
+            list.Add(self.base.Machine().VarsPath())
+        }
+        return list.Copy()
+    }
+
+    fn StateSize(self, tag String) i64 {
+        const img = cells.Or(self.Backend().base.Host().QemuImgBinary(), "qemu-img")
+        var total i64 = -1
+        for path in self.Images().Items() {
+            var failure Option<values.Fault> = .None
+            var failureContinue = false
+            while true {
+                const got = Run(cells.TextsOf([strings.Copy(img), "info", "-U", "--output=json", strings.Copy(path)]), streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const jsonValue = strings.Copy(got)
+                const p = jsondoc.NewParser()
+                const got2 = p.LoadFromData(jsonValue) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const root = p.GetRoot().GetObject()
+                if !root.HasMember("snapshots") {
+                    failureContinue = true
+                    break
+                }
+                const arr = root.GetArrayMember("snapshots")
+                var i u32 = 0
+                while i < arr.GetLength() {
+                    const o = arr.GetObjectElement(i)
+                    if o.GetStringMemberWithDefault("name", "") == tag {
+                        total = values.MaxLong(total, 0) + o.GetIntMemberWithDefault("vm-state-size", 0)
+                    }
+                    i = values.AddU32(i, 1)
+                }
+                break
+            }
+            if failureContinue {
+                continue
+            }
+        }
+        return total
+    }
+
+    fn TakeSnapshot(self, tag String) Result<bool, values.Fault> {
+        if !self.Qmp().IsNull() {
+            if self.base.SharedMode() == SharedMode.Virtiofs {
+                return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", i18n.TrIn("singularity-machines", "A running machine with a virtiofs shared folder can't be saved. Shut it down to snapshot the disk.")))
+            }
+            const before = self.base.State()
+            const got = self.Qmp().Hmp("savevm " + tag) else fault { return .Err(fault) }
+            const output = strings.Copy(got)
+            if before == MachineState.Running && self.base.State() == MachineState.Paused {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got2 = self.Qmp().Execute("cont", jsondoc.NoObject()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                self.base.SetState(MachineState.Running)
+            }
+            const done = QemuControllerCheckHmp(output) else fault { return .Err(fault) }
+            discard done
+            if self.StateSize(tag) <= 0 {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got2 = self.Qmp().Hmp("delvm " + tag) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                return .Err(values.NewFault("GLib.IOError.FAILED", cells.Strip(output) if cells.Strip(output) != "" else i18n.TrIn("singularity-machines", "Couldn't save the running state of the machine.")))
+            }
+            return .Ok(true)
+        }
+        const img = cells.Or(self.Backend().base.Host().QemuImgBinary(), "qemu-img")
+        for path in self.Images().Items() {
+            const got = Run(cells.TextsOf([strings.Copy(img), "snapshot", "-c", strings.Copy(tag), strings.Copy(path)]), streams.NoCancellable()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn RevertSnapshot(self, tag String) Result<bool, values.Fault> {
+        const snap = self.base.Machine().FindSnapshot(tag)
+        if !self.Qmp().IsNull() {
+            if !snap.IsNull() && !snap.WithState() {
+                return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-machines", "This snapshot was taken while the machine was off. Shut the machine down to restore it.")))
+            }
+            const got = self.Qmp().Hmp("loadvm " + tag) else fault { return .Err(fault) }
+            const done = QemuControllerCheckHmp(got) else fault { return .Err(fault) }
+            discard done
+            const got2 = self.Qmp().Execute("cont", jsondoc.NoObject()) else fault { return .Err(fault) }
+            self.base.SetState(MachineState.Running)
+            return .Ok(true)
+        }
+        if !snap.IsNull() && snap.WithState() {
+            const done = self.Start(.Some(strings.Copy(tag))) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const img = cells.Or(self.Backend().base.Host().QemuImgBinary(), "qemu-img")
+        for path in self.Images().Items() {
+            const got = Run(cells.TextsOf([strings.Copy(img), "snapshot", "-a", strings.Copy(tag), strings.Copy(path)]), streams.NoCancellable()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn DeleteSnapshot(self, tag String) Result<bool, values.Fault> {
+        if !self.Qmp().IsNull() {
+            const got = self.Qmp().Hmp("delvm " + tag) else fault { return .Err(fault) }
+            const done = QemuControllerCheckHmp(got) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const img = cells.Or(self.Backend().base.Host().QemuImgBinary(), "qemu-img")
+        const paths = self.Images()
+        for i in range(0, paths.Size(), 1) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = Run(cells.TextsOf([strings.Copy(img), "snapshot", "-d", strings.Copy(tag), paths.At(i)]), streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    if i == 0 {
+                        return .Err(e.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Screendump(self, path String) Result<bool, values.Fault> {
+        if self.Qmp().IsNull() return .Ok(false)
+        const tmp = path + ".part"
+        const args = jsondoc.NewObject()
+        args.SetStringMember("filename", tmp)
+        args.SetStringMember("format", "png")
+        const got = self.Qmp().Execute("screendump", args) else fault { return .Err(fault) }
+        if !values.IsRegularFile(tmp) return .Ok(false)
+        return .Ok(values.RenameFile(tmp, path) == 0)
+    }
+
+    fn AttachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        const args = jsondoc.NewObject()
+        args.SetStringMember("driver", "usb-host")
+        args.SetStringMember("id", device.QdevId())
+        args.SetStringMember("bus", "xhci.0")
+        args.SetIntMember("hostbus", i64.From(device.Bus()))
+        args.SetIntMember("hostaddr", i64.From(device.Address()))
+        const got = self.Require() else fault { return .Err(fault) }
+        const got2 = got.Execute("device_add", args) else fault { return .Err(fault) }
+        discard self.base.AttachedUsb().Add(device.QdevId())
+        .Ok(true)
+    }
+
+    fn DetachUsb(self, device UsbDevice) Result<bool, values.Fault> {
+        const args = jsondoc.NewObject()
+        args.SetStringMember("id", device.QdevId())
+        const got = self.Require() else fault { return .Err(fault) }
+        const got2 = got.Execute("device_del", args) else fault { return .Err(fault) }
+        discard self.base.AttachedUsb().Remove(device.QdevId())
+        .Ok(true)
+    }
+
+    fn EjectMedia(self) Result<bool, values.Fault> {
+        if self.Qmp().IsNull() return .Ok(true)
+        const args = jsondoc.NewObject()
+        args.SetStringMember("id", "cdrom0")
+        args.SetBooleanMember("force", true)
+        const got = self.Qmp().Execute("eject", args) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn DisplayAddress(self) streams.Address {
+        if !self.base.State().Alive() return streams.NoAddress()
+        return streams.UnixAddress(self.Runtime().Vnc())
+    }
+}
+
+fn NoQemuController() QemuController { QemuController { base = NoMachineController() cell = cells.NullCell<qemuControllerData>() } }
+
+fn qemuControllerFields() qemuControllerData {
+
+    qemuControllerData {
+        qmp = NoQmpClient()
+        marker = ""
+        backend = NoQemuBackend()
+        runtime = NoRuntimePaths()
+    }
+}
+
+fn freshQemuController() QemuController {
+    const cell0 = cells.NewCell(qemuControllerFields())
+    QemuController { base = MachineController { cell = cells.NewCell(machineControllerFields()) sort = .QemuController(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewQemuController(m Machine, backend QemuBackend) QemuController {
+    const made = freshQemuController()
+    made.base.SetMachine(m.Clone())
+    made.SetBackend(backend.Clone())
+    made.SetRuntime(RuntimePathsForMachine(backend.base.Host().RuntimeRoot(), m.IdValue()))
+    made.SetMarker("process=machines-" + m.IdValue())
+    made
+}
+
+fn QemuControllerCheckHmp(output String) Result<bool, values.Fault> {
+    const o = cells.Strip(output)
+    if o == "" return .Ok(true)
+    if strings.Contains(values.Down(o), "error") || strings.Contains(values.Down(o), "could not") || strings.Contains(values.Down(o), "not supported") {
+        return .Err(values.NewFault("GLib.IOError.FAILED", o))
+    }
+    .Ok(true)
+}
+
+fn Run(argv cells.List<String>, cancel streams.Cancellable) Result<String, values.Fault> {
+    const got = streams.NewSubprocess(argv, (4 | 16) | 2) else fault { return .Err(fault) }
+    const proc = got.Clone()
+    var outText Option<String> = .None
+    var errText Option<String> = .None
+    var output Option<String> = .None
+    var errors Option<String> = .None
+    const got2 = proc.CommunicateUtf8(.None, &output, &errors, cancel) else fault { return .Err(fault) }
+    outText = output
+    errText = errors
+    if !proc.IfExited() || proc.ExitStatus() != 0 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", Tidy(cells.Or(errText, ""), argv.At(0))))
+    }
+    return .Ok(cells.Or(outText, ""))
+}
+
+fn Tidy(text String, program String) String {
+    const sb = cells.NewWriter()
+    const prefix = values.BaseName(program) + ": "
+    for raw in cells.Split(text, "\n", 0).Items() {
+        var line = cells.Strip(raw)
+        if line == "" || strings.Contains(line, "dbind") || strings.Contains(line, "accessibility bus") continue
+        if strings.StartsWith(line, prefix) {
+            line = cells.Substring(line, cells.Length(prefix), -1)
+        }
+        if sb.Len() > 0 {
+            sb.Append("\n")
+        }
+        sb.Append(line)
+    }
+    return sb.Text() if sb.Len() > 0 else i18n.Fill1(i18n.TrIn("singularity-machines", "The command %s failed."), values.BaseName(program))
+}
+
+fn ReadPid(path String) i32 {
+    var failure Option<values.Fault> = .None
+    while true {
+        var s Option<String> = .None
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        s = .Some(got.Text())
+        return numeric.ParseInt(cells.Strip(cells.OrEmpty(s)))
+    }
+    match failure {
+        Some(e): {
+            return 0
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn OwnsPid(pid i32, marker String) bool {
+    if pid <= 0 return false
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = values.ReadFile("/proc/" + format.I32(pid) + "/cmdline") else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        for i in range(0, data.Size(), 1) {
+            if i32.From(data.At(i)) == 0 {
+                data.Set(i, 32)
+            }
+        }
+        return strings.Contains(data.Text(), marker)
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn FreePort(first i32) i32 {
+    for port in range(first, first + 200, 1) {
+        if portIsFree(port) return port
+    }
+    return 0
+}
+
+fn Sleep(ms u32) void { fibers.Sleep(ms) }

@@ -1,0 +1,624 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+
+struct detailsPageData {
+    window weakMachinesWindow
+    manager MachineManager
+    content Option<sit.Box>
+    machine Machine
+    busy bool
+    openSnapshotsEvent cells.Signal<bool>
+    deleteRequestedEvent cells.Signal<Machine>
+}
+
+struct DetailsPage implements cells.Handle<DetailsPage> {
+    native Option<sit.Box>
+    cell cells.Cell<detailsPageData>
+
+    fn Clone(self) DetailsPage { DetailsPage { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other DetailsPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Window(self) MachinesWindow { cells.Read(self.cell, fn(data detailsPageData) MachinesWindow { data.window.Get() }) }
+
+    fn SetWindow(self, value MachinesWindow) void { self.cell.Edit(fn(&data detailsPageData) void capture(value) { data.window = value.Weak() }) }
+
+    fn Manager(self) MachineManager { cells.Read(self.cell, fn(data detailsPageData) MachineManager { data.manager.Clone() }) }
+
+    fn SetManager(self, value MachineManager) void { self.cell.Edit(fn(&data detailsPageData) void capture(value) { data.manager = value.Clone() }) }
+
+    fn Content(self) sit.Box { cells.Read(self.cell, fn(data detailsPageData) sit.Box { values.Must(data.content) }) }
+
+    fn SetContent(self, value sit.Box) void { self.cell.Edit(fn(&data detailsPageData) void capture(value) { data.content = .Some(value) }) }
+
+    fn Machine(self) Machine { cells.Read(self.cell, fn(data detailsPageData) Machine { data.machine.Clone() }) }
+
+    fn SetMachine(self, value Machine) void { self.cell.Edit(fn(&data detailsPageData) void capture(value) { data.machine = value.Clone() }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data detailsPageData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data detailsPageData) void capture(value) { data.busy = value }) }
+
+    fn OnOpenSnapshots(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<bool> { data.openSnapshotsEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitOpenSnapshots(self) void { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<bool> { data.openSnapshotsEvent.Clone() }).Emit(true) }
+
+    fn ForgetOpenSnapshots(self, id u64) void { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<bool> { data.openSnapshotsEvent.Clone() }).Disconnect(id) }
+
+    fn OnDeleteRequested(self, $handler fn(Machine) void) u64 { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<Machine> { data.deleteRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitDeleteRequested(self, m Machine) void { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<Machine> { data.deleteRequestedEvent.Clone() }).Emit(m) }
+
+    fn ForgetDeleteRequested(self, id u64) void { cells.Read(self.cell, fn(data detailsPageData) cells.Signal<Machine> { data.deleteRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data detailsPageData) cells.Signal<bool> { data.openSnapshotsEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data detailsPageData) cells.Signal<Machine> { data.deleteRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn ShowMachine(self, m Machine) void {
+        self.SetMachine(m.Clone())
+        self.Rebuild()
+    }
+
+    fn Rebuild(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Content().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Content().Remove(values.Must(child))
+        }
+        const m = self.Machine()
+        if m.IsNull() return
+        const c = self.Manager().Controller(m)
+        const alive = c.State().Alive()
+        const overview = sinty.NewDescribedPreferencesGroup(m.Title(), cells.OrEmpty(.Some(m.OsName()) if m.OsName() != "" && m.OsName() != m.Title() else .None))
+        const row = sinty.NewActionRow(Tr("State"), c.State().Label())
+        row.SetIconName("dev.sinty.machines")
+        const stateRow = row
+        overview.AddRow(stateRow.AsWidget())
+        const row2 = sinty.NewActionRow(Tr("Snapshots"), Tr("Save the machine as it is and come back to it later") if m.Snapshots().Size() == 0 else i18n.Fill1(i18n.TrNIn("singularity-machines", "%d snapshot", "%d snapshots", m.Snapshots().Size()), format.I32(m.Snapshots().Size())))
+        row2.SetIconName("dev.sinty.machines-snapshot")
+        const snaps = row2
+        const go = sit.NewImageFromIconName("go-next-symbolic")
+        snaps.AddSuffix(go)
+        snaps.Row.SetActivatable(true)
+        const owner = self.Clone()
+        discard snaps.OnActivated(fn() void capture($owner) {
+            owner.EmitOpenSnapshots()
+        })
+        overview.AddRow(snaps.AsWidget())
+        self.Content().Append(overview.AsWidget())
+        const resources = sinty.NewDescribedPreferencesGroup(Tr("Resources"), cells.OrEmpty(.Some(Tr("Shut the machine down to change memory and processors.")) if alive else .None))
+        const mem = sinty.NewSpinRow(Tr("Memory (GiB)"), "", 0.5, numeric.Max(1.0, numeric.Floor(values.RealOfI64(self.Manager().Limits().MemoryMib()) / 512.0) / 2.0), 0.5, numeric.Round(f64.From(m.MemoryMib()) / 512.0) / 2.0)
+        mem.Row.SetSensitive(!alive)
+        const m2 = m.Clone()
+        const owner2 = self.Clone()
+        discard mem.Spin.OnValueChanged(fn() void capture($m2, mem, $owner2) {
+            m2.SetMemoryMib(values.IntOfF64(numeric.Round(mem.Spin.GetValue() * 1024.0)))
+            owner2.Manager().Store().Put(m2)
+        })
+        resources.AddRow(mem.AsWidget())
+        const cpus = sinty.NewSpinRow(Tr("Processors"), "", 1.0, f64.From(numeric.MaxInt(1, self.Manager().Limits().Cpus())), 1.0, f64.From(m.Cpus()))
+        cpus.Row.SetSensitive(!alive)
+        const m3 = m.Clone()
+        const owner3 = self.Clone()
+        discard cpus.Spin.OnValueChanged(fn() void capture($m3, cpus, $owner3) {
+            m3.SetCpus(values.IntOfF64(cpus.Spin.GetValue()))
+            owner3.Manager().Store().Put(m3)
+        })
+        resources.AddRow(cpus.AsWidget())
+        const resize = sinty.NewSwitchRow(Tr("Match Window Size"), Tr("Ask the system to change its resolution when the window is resized"), m.ResizeGuest())
+        const m4 = m.Clone()
+        const owner4 = self.Clone()
+        discard resize.Switch.OnNotify("active", fn() void capture($m4, resize, $owner4) {
+            m4.SetResizeGuest(resize.GetActive())
+            owner4.Manager().Store().Put(m4)
+        })
+        resources.AddRow(resize.AsWidget())
+        self.Content().Append(resources.AsWidget())
+        const sharing = sinty.NewPreferencesGroup(Tr("Shared Folder"))
+        var shareSub Option<String> = .None
+        if m.SharedFolder() == "" {
+            shareSub = .Some(Tr("Not shared"))
+        } else {
+            if alive && c.SharedMode() == SharedMode.Virtiofs {
+                shareSub = .Some(i18n.Fill1(Tr("%s, mount it in the system with: mount -t virtiofs shared /mnt"), m.SharedFolder()))
+            } else {
+                if alive && c.SharedMode() == SharedMode.Ninep {
+                    shareSub = .Some(i18n.Fill1(Tr("%s, mount it in the system with: mount -t 9p -o trans=virtio shared /mnt"), m.SharedFolder()))
+                } else {
+                    shareSub = .Some(i18n.Fill1(Tr("%s, available the next time the machine starts"), m.SharedFolder()))
+                }
+            }
+        }
+        const row3 = sinty.NewActionRow(values.BaseName(m.SharedFolder()) if m.SharedFolder() != "" else Tr("Folder"), cells.OrEmpty(shareSub))
+        row3.SetIconName("folder")
+        const shareRow = row3
+        const pick = sit.NewButtonWithLabel(Tr("Change…") if m.SharedFolder() != "" else Tr("Choose…"))
+        pick.SetValign(sit.Align.Center)
+        pick.SetSensitive(!alive)
+        const owner5 = self.Clone()
+        discard pick.OnClicked(fn() void capture($owner5) {
+            owner5.ChooseFolder()
+        })
+        shareRow.AddSuffix(pick)
+        if m.SharedFolder() != "" {
+            const stop = sit.NewButtonWithLabel(Tr("Stop Sharing"))
+            stop.SetValign(sit.Align.Center)
+            stop.SetSensitive(!alive)
+            const m5 = m.Clone()
+            const owner6 = self.Clone()
+            discard stop.OnClicked(fn() void capture($m5, $owner6) {
+                m5.SetSharedFolder("")
+                owner6.Manager().Store().Put(m5)
+                owner6.Rebuild()
+            })
+            shareRow.AddSuffix(stop)
+        }
+        sharing.AddRow(shareRow.AsWidget())
+        self.Content().Append(sharing.AsWidget())
+        const usb = sinty.NewDescribedPreferencesGroup(Tr("USB Devices"), Tr("Devices turned on here are unavailable to this computer while the machine uses them.") if alive else Tr("Start the machine to give it a USB device."))
+        const devices = UsbDeviceList(self.Manager().Host().UsbRoot())
+        for d in devices.Items() {
+            const on = c.AttachedUsb().Has(d.QdevId())
+            const row4 = sinty.NewSwitchRow(d.Label(), d.VendorId() + ":" + d.ProductId() if d.Writable() else Tr("No permission to use this device"), on)
+            row4.Action.Row.SetSensitive(alive && d.Writable())
+            const owner7 = self.Clone()
+            const c3 = c.Clone()
+            const d3 = d.Clone()
+            discard row4.Switch.OnNotify("active", fn() void capture($owner7, row4, $c3, $d3) {
+                if owner7.Busy() || row4.GetActive() == c3.AttachedUsb().Has(d3.QdevId()) return
+                const owner6 = owner7.Clone()
+                const c2 = c3.Clone()
+                const d2 = d3.Clone()
+                fibers.Start(fn() void capture($owner6, $c2, $d2, row4) {
+                    owner6.ToggleUsb(c2, d2, row4.GetActive())
+                })
+            })
+            usb.AddRow(row4.AsWidget())
+        }
+        if devices.Size() == 0 {
+            const row4 = sinty.NewActionRow(Tr("No USB devices are connected"), "")
+            row4.SetIconName("drive-removable-media")
+            usb.AddRow(row4.AsWidget())
+        }
+        self.Content().Append(usb.AsWidget())
+        if m.InstallMedia() != "" {
+            const mediaValue = sinty.NewPreferencesGroup(Tr("Installation Image"))
+            const row4 = sinty.NewActionRow(values.BaseName(m.InstallMedia()), Tr("Remove it once the system is installed on the disk"))
+            row4.SetIconName("media-optical")
+            const row5 = row4
+            const eject = sit.NewButtonWithLabel(Tr("Remove"))
+            eject.SetValign(sit.Align.Center)
+            const c3 = c.Clone()
+            const m6 = m.Clone()
+            const owner7 = self.Clone()
+            discard eject.OnClicked(fn() void capture($c3, $m6, $owner7) {
+                const c2 = c3.Clone()
+                const m5 = m6.Clone()
+                const owner6 = owner7.Clone()
+                fibers.Start(fn() void capture($c2, $m5, $owner6) {
+                    const outcome = c2.EjectMedia()
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const done = outcome else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            values.Warn("machines: " + e.Message)
+                        }
+                        None: {}
+                    }
+                    m5.SetInstallMedia("")
+                    owner6.Manager().Store().Put(m5)
+                    owner6.Rebuild()
+                })
+            })
+            row5.AddSuffix(eject)
+            mediaValue.AddRow(row5.AsWidget())
+            self.Content().Append(mediaValue.AsWidget())
+        }
+        const system = sinty.NewPreferencesGroup(Tr("System"))
+        system.AddRow(sinty.NewActionRow(Tr("Firmware"), Tr("UEFI") if m.Uefi() else Tr("BIOS")).AsWidget())
+        const accel = (Tr("Hardware (KVM)") if c.Accelerated() else Tr("Software emulation")) if alive else (Tr("Hardware (KVM)") if self.Manager().Host().KvmAvailable() else Tr("Software emulation"))
+        system.AddRow(sinty.NewActionRow(Tr("Acceleration"), accel).AsWidget())
+        system.AddRow(sinty.NewActionRow(Tr("Runs With"), self.Manager().BackendFor(m).Label()).AsWidget())
+        system.AddRow(sinty.NewActionRow(Tr("Disk"), m.DiskPath()).AsWidget())
+        const sdb = m.ForwardForGuest(5555)
+        if sdb > 0 {
+            const row4 = sinty.NewActionRow(Tr("Debug Bridge"), "sdb pair 127.0.0.1:" + format.I32(sdb))
+            row4.SetIconName("utilities-terminal")
+            system.AddRow(row4.AsWidget())
+        }
+        self.Content().Append(system.AsWidget())
+        const danger = sinty.NewPreferencesGroup(Tr("Remove"))
+        const row4 = sinty.NewActionRow(Tr("Delete Machine"), Tr("Removes the machine with its disk and snapshots"))
+        row4.SetIconName("user-trash-full")
+        const delRow = row4
+        const del = sit.NewButtonWithLabel(Tr("Delete"))
+        del.AddCssClass("destructive-action")
+        del.SetValign(sit.Align.Center)
+        const owner6 = self.Clone()
+        const m5 = m.Clone()
+        discard del.OnClicked(fn() void capture($owner6, $m5) {
+            owner6.EmitDeleteRequested(m5)
+        })
+        delRow.AddSuffix(del)
+        danger.AddRow(delRow.AsWidget())
+        self.Content().Append(danger.AsWidget())
+    }
+
+    fn ToggleUsb(self, c MachineController, d UsbDevice, on bool) void {
+        self.SetBusy(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            if on {
+                const done = c.AttachUsb(d) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = c.DetachUsb(d) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Window().Report(i18n.Fill1(Tr("Could Not Connect %s"), d.Label()) if on else i18n.Fill1(Tr("Could Not Disconnect %s"), d.Label()), e)
+            }
+            None: {}
+        }
+        self.SetBusy(false)
+        self.Rebuild()
+    }
+
+    fn ChooseFolder(self) void {
+        const m = self.Machine()
+        if m.IsNull() return
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Choose a Folder to Share"))
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        dialog.SelectFolderAsync(.Some(self.Window().base().Window), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($owner, $m2) {
+            const folder = asked.SelectFolderFinish($result) else { return }
+            m2.SetSharedFolder(folder)
+            owner.Manager().Store().Put(m2)
+            owner.Rebuild()
+        })
+    }
+}
+
+fn NoDetailsPage() DetailsPage { DetailsPage { native = .None cell = cells.NullCell<detailsPageData>() } }
+
+fn detailsPageFields() detailsPageData {
+
+    detailsPageData {
+        window = NoMachinesWindow().Weak()
+        manager = NoMachineManager()
+        content = .None
+        machine = NoMachine()
+        busy = false
+        openSnapshotsEvent = cells.NewSignal<bool>()
+        deleteRequestedEvent = cells.NewSignal<Machine>()
+    }
+}
+
+fn freshDetailsPage() DetailsPage {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    DetailsPage { native = .Some(base) cell = cells.NewCell(detailsPageFields()) }
+}
+
+fn NewDetailsPage(window MachinesWindow, manager MachineManager) DetailsPage {
+    const made = freshDetailsPage()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWindow(window.Clone())
+    made.SetManager(manager.Clone())
+    made.SetContent(sit.NewBox(sit.Orientation.Vertical, 18))
+    made.Content().AddCssClass("machine-details")
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetChild(sinty.NewClamp(made.Content(), 640))
+    sinty.ApplyViewEdge(scroll)
+    made.base().Append(scroll)
+    made
+}
+
+struct snapshotsPageData {
+    window weakMachinesWindow
+    manager MachineManager
+    stack Option<sit.Stack>
+    listBox Option<sit.Box>
+    empty Option<sinty.WelcomePage>
+    machine Machine
+    working bool
+}
+
+struct SnapshotsPage implements cells.Handle<SnapshotsPage> {
+    native Option<sit.Box>
+    cell cells.Cell<snapshotsPageData>
+
+    fn Clone(self) SnapshotsPage { SnapshotsPage { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SnapshotsPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Window(self) MachinesWindow { cells.Read(self.cell, fn(data snapshotsPageData) MachinesWindow { data.window.Get() }) }
+
+    fn SetWindow(self, value MachinesWindow) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.window = value.Weak() }) }
+
+    fn Manager(self) MachineManager { cells.Read(self.cell, fn(data snapshotsPageData) MachineManager { data.manager.Clone() }) }
+
+    fn SetManager(self, value MachineManager) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.manager = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data snapshotsPageData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn ListBox(self) sit.Box { cells.Read(self.cell, fn(data snapshotsPageData) sit.Box { values.Must(data.listBox) }) }
+
+    fn SetListBox(self, value sit.Box) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.listBox = .Some(value) }) }
+
+    fn Empty(self) sinty.WelcomePage { cells.Read(self.cell, fn(data snapshotsPageData) sinty.WelcomePage { values.Must(data.empty) }) }
+
+    fn SetEmpty(self, value sinty.WelcomePage) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.empty = .Some(value) }) }
+
+    fn Machine(self) Machine { cells.Read(self.cell, fn(data snapshotsPageData) Machine { data.machine.Clone() }) }
+
+    fn SetMachine(self, value Machine) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.machine = value.Clone() }) }
+
+    fn Working(self) bool { cells.Read(self.cell, fn(data snapshotsPageData) bool { data.working }) }
+
+    fn SetWorking(self, value bool) void { self.cell.Edit(fn(&data snapshotsPageData) void capture(value) { data.working = value }) }
+
+    fn ShowMachine(self, m Machine) void {
+        self.SetMachine(m.Clone())
+        self.Rebuild()
+    }
+
+    fn Rebuild(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.ListBox().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.ListBox().Remove(values.Must(child))
+        }
+        const m = self.Machine()
+        if m.IsNull() return
+        self.Stack().SetVisibleChildName("empty" if m.Snapshots().Size() == 0 else "list")
+        const group = sinty.NewDescribedPreferencesGroup(i18n.Fill1(Tr("Snapshots of %s"), m.Title()), Tr("Replaces the current machine state."))
+        const sorted = cells.Handles<SnapshotInfo>()
+        sorted.AddAll(m.Snapshots())
+        sorted.Sort(fn(a SnapshotInfo, b SnapshotInfo) i32 {
+            -1 if a.Created() > b.Created() else (1 if a.Created() < b.Created() else 0)
+        })
+        for s in sorted.Items() {
+            const row = sinty.NewActionRow(s.Name(), Tr("Disk and running state") if s.WithState() else Tr("Disk only"))
+            row.SetIconName("dev.sinty.machines-snapshot")
+            const row2 = row
+            const restore = sit.NewButtonWithLabel(Tr("Restore"))
+            restore.SetValign(sit.Align.Center)
+            restore.SetSensitive(!self.Working())
+            const owner = self.Clone()
+            const s2 = s.Clone()
+            discard restore.OnClicked(fn() void capture($owner, $s2) {
+                owner.ConfirmRestore(s2)
+            })
+            row2.AddSuffix(restore)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.SetTooltipText(Tr("Delete Snapshot"))
+            del.SetValign(sit.Align.Center)
+            del.SetSensitive(!self.Working())
+            const s4 = s.Clone()
+            const owner3 = self.Clone()
+            discard del.OnClicked(fn() void capture($s4, $owner3) {
+                const owner2 = owner3.Clone()
+                const s3 = s4.Clone()
+                fibers.Start(fn() void capture($owner2, $s3) {
+                    owner2.RemoveSnapshot(s3)
+                })
+            })
+            row2.AddSuffix(del)
+            group.AddRow(row2.AsWidget())
+        }
+        self.ListBox().Append(group.AsWidget())
+    }
+
+    fn Take(self) void {
+        const m = self.Machine()
+        if m.IsNull() || self.Working() return
+        const c = self.Manager().Controller(m)
+        const s = NewSnapshotInfo()
+        s.SetCreated(platform.DateTimeNowUtc().ToUnix())
+        s.SetTag("snap-" + platform.DateTimeNowUtc().Format("%Y%m%d-%H%M%S"))
+        s.SetName(values.Replaced(platform.DateTimeNowLocal().Format(Tr("Snapshot of %e %B, %H:%M")), "  ", " "))
+        s.SetWithState(c.State().Alive())
+        self.SetWorking(true)
+        self.Window().base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("Taking a snapshot of %s"), m.Title())))
+        const c2 = c.Clone()
+        const s2 = s.Clone()
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        fibers.Start(fn() void capture($c2, $s2, $owner, $m2) {
+            const outcome = c2.TakeSnapshot(s2.Tag())
+            owner.SetWorking(false)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                m2.Snapshots().Add(s2.Clone())
+                owner.Manager().Store().Put(m2)
+                owner.Window().base().AddLiveToast(sinty.NewLiveToast(Tr("Snapshot saved")))
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.Window().Report(Tr("Can't Take a Snapshot"), e)
+                }
+                None: {}
+            }
+            owner.Rebuild()
+        })
+    }
+
+    fn ConfirmRestore(self, s SnapshotInfo) void {
+        const m = self.Machine()
+        if m.IsNull() return
+        const dlg = sinty.NewConfirmDialog(self.Window().base().Window, i18n.Fill1(Tr("Restore %s?"), s.Name()), "dev.sinty.machines-snapshot", Tr("Changes since the snapshot are lost."), Tr("Restore"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetModal(true)
+        const m3 = m.Clone()
+        const s3 = s.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($m3, $s3, $owner2) {
+            if r == .Primary {
+                const owner = owner2.Clone()
+                const m2 = m3.Clone()
+                const s2 = s3.Clone()
+                fibers.Start(fn() void capture($owner, $m2, $s2) {
+                    owner.Restore(m2, s2)
+                })
+            }
+        })
+        dlg.Present()
+    }
+
+    fn Restore(self, m Machine, s SnapshotInfo) void {
+        const c = self.Manager().Controller(m)
+        self.SetWorking(true)
+        self.Rebuild()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = c.RevertSnapshot(s.Tag()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.Window().base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("%s was restored"), s.Name())))
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Window().Report(Tr("Can't Restore the Snapshot"), e)
+            }
+            None: {}
+        }
+        self.SetWorking(false)
+        self.Rebuild()
+        if c.State().Alive() {
+            self.Window().OpenMachine(m)
+        }
+    }
+
+    fn RemoveSnapshot(self, s SnapshotInfo) void {
+        const m = self.Machine()
+        if m.IsNull() return
+        const c = self.Manager().Controller(m)
+        self.SetWorking(true)
+        self.Rebuild()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = c.DeleteSnapshot(s.Tag()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard m.Snapshots().Remove(s)
+            self.Manager().Store().Put(m)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Window().Report(Tr("Can't Delete the Snapshot"), e)
+            }
+            None: {}
+        }
+        self.SetWorking(false)
+        self.Rebuild()
+    }
+}
+
+fn NoSnapshotsPage() SnapshotsPage { SnapshotsPage { native = .None cell = cells.NullCell<snapshotsPageData>() } }
+
+fn snapshotsPageFields() snapshotsPageData {
+
+    snapshotsPageData {
+        window = NoMachinesWindow().Weak()
+        manager = NoMachineManager()
+        stack = .None
+        listBox = .None
+        empty = .None
+        machine = NoMachine()
+        working = false
+    }
+}
+
+fn freshSnapshotsPage() SnapshotsPage {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    SnapshotsPage { native = .Some(base) cell = cells.NewCell(snapshotsPageFields()) }
+}
+
+fn NewSnapshotsPage(window MachinesWindow, manager MachineManager) SnapshotsPage {
+    const made = freshSnapshotsPage()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWindow(window.Clone())
+    made.SetManager(manager.Clone())
+    made.SetStack(sit.NewStack())
+    made.Stack().SetVexpand(true)
+    made.SetEmpty(sinty.NewWelcomePage("", "", ""))
+    made.Empty().SetSection(true)
+    made.Empty().SetAppIconName("dev.sinty.machines-snapshot")
+    made.Empty().SetTitle(Tr("Snapshots"))
+    made.Empty().SetSubtitle(Tr("Saves the disk and, while running, the open state."))
+    const owner = made.Clone()
+    made.Empty().AddAction("dev.sinty.machines-snapshot", Tr("Take a Snapshot"), Tr("Save the machine as it is now"), fn() void capture($owner) {
+        owner.Take()
+    })
+    discard made.Stack().AddNamed(made.Empty().Root, "empty")
+    made.SetListBox(sit.NewBox(sit.Orientation.Vertical, 18))
+    made.ListBox().AddCssClass("machine-details")
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(sinty.NewClamp(made.ListBox(), 640))
+    sinty.ApplyViewEdge(scroll)
+    discard made.Stack().AddNamed(scroll, "list")
+    made.base().Append(made.Stack())
+    made
+}

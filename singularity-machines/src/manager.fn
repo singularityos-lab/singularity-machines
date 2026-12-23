@@ -1,0 +1,202 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.values
+import std.text as strings
+
+struct machineManagerControllerFailed {
+    m Machine
+    message String
+}
+
+struct machineManagerData {
+    controllers cells.Map<String, MachineController>
+    backends cells.Map<String, MachineBackend>
+    host HostConfig
+    store MachineStore
+    backend MachineBackend
+    limits HostLimits
+    osdb OsDatabase
+    osdbReady bool
+    stateChangedEvent cells.Signal<Machine>
+    thumbnailChangedEvent cells.Signal<Machine>
+    controllerFailedEvent cells.Signal<machineManagerControllerFailed>
+}
+
+struct MachineManager implements cells.Handle<MachineManager> {
+    cell cells.Cell<machineManagerData>
+
+    fn Clone(self) MachineManager { MachineManager { cell = self.cell.Clone() } }
+
+    fn Same(self, other MachineManager) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Controllers(self) cells.Map<String, MachineController> { cells.Read(self.cell, fn(data machineManagerData) cells.Map<String, MachineController> { data.controllers.Clone() }) }
+
+    fn SetControllers(self, value cells.Map<String, MachineController>) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.controllers = value.Clone() }) }
+
+    fn Backends(self) cells.Map<String, MachineBackend> { cells.Read(self.cell, fn(data machineManagerData) cells.Map<String, MachineBackend> { data.backends.Clone() }) }
+
+    fn SetBackends(self, value cells.Map<String, MachineBackend>) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.backends = value.Clone() }) }
+
+    fn Host(self) HostConfig { cells.Read(self.cell, fn(data machineManagerData) HostConfig { data.host.Clone() }) }
+
+    fn SetHost(self, value HostConfig) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.host = value.Clone() }) }
+
+    fn Store(self) MachineStore { cells.Read(self.cell, fn(data machineManagerData) MachineStore { data.store.Clone() }) }
+
+    fn SetStore(self, value MachineStore) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Backend(self) MachineBackend { cells.Read(self.cell, fn(data machineManagerData) MachineBackend { data.backend.Clone() }) }
+
+    fn SetBackend(self, value MachineBackend) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.backend = value.Clone() }) }
+
+    fn Limits(self) HostLimits { cells.Read(self.cell, fn(data machineManagerData) HostLimits { data.limits.Clone() }) }
+
+    fn SetLimits(self, value HostLimits) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.limits = value.Clone() }) }
+
+    fn Osdb(self) OsDatabase { cells.Read(self.cell, fn(data machineManagerData) OsDatabase { data.osdb.Clone() }) }
+
+    fn SetOsdb(self, value OsDatabase) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.osdb = value.Clone() }) }
+
+    fn OsdbReady(self) bool { cells.Read(self.cell, fn(data machineManagerData) bool { data.osdbReady }) }
+
+    fn SetOsdbReady(self, value bool) void { self.cell.Edit(fn(&data machineManagerData) void capture(value) { data.osdbReady = value }) }
+
+    fn OnStateChanged(self, $handler fn(Machine) void) u64 { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.stateChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitStateChanged(self, m Machine) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.stateChangedEvent.Clone() }).Emit(m) }
+
+    fn ForgetStateChanged(self, id u64) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.stateChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnThumbnailChanged(self, $handler fn(Machine) void) u64 { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.thumbnailChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitThumbnailChanged(self, m Machine) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.thumbnailChangedEvent.Clone() }).Emit(m) }
+
+    fn ForgetThumbnailChanged(self, id u64) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.thumbnailChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnControllerFailed(self, $handler fn(Machine, String) void) u64 { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<machineManagerControllerFailed> { data.controllerFailedEvent.Clone() }).Connect(fn(value machineManagerControllerFailed) void capture($handler) { handler(value.m, value.message) }) }
+
+    fn EmitControllerFailed(self, m Machine, message String) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<machineManagerControllerFailed> { data.controllerFailedEvent.Clone() }).Emit(machineManagerControllerFailed { m = m.Clone() message = strings.Copy(message) }) }
+
+    fn ForgetControllerFailed(self, id u64) void { cells.Read(self.cell, fn(data machineManagerData) cells.Signal<machineManagerControllerFailed> { data.controllerFailedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.stateChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data machineManagerData) cells.Signal<Machine> { data.thumbnailChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data machineManagerData) cells.Signal<machineManagerControllerFailed> { data.controllerFailedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn BackendFor(self, m Machine) MachineBackend {
+        if !self.Backends().Has(m.Backend()) {
+            self.Backends().Set(m.Backend(), Create(m.Backend(), self.Host()))
+        }
+        return values.ValueOr<MachineBackend>(self.Backends().Get(m.Backend()), NoMachineBackend())
+    }
+
+    fn Controller(self, m Machine) MachineController {
+        if self.Controllers().Has(m.IdValue()) return values.ValueOr<MachineController>(self.Controllers().Get(m.IdValue()), NoMachineController())
+        const c = self.BackendFor(m).Controller(m)
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        discard c.OnNotify("state", fn() void capture($owner, $m2) {
+            owner.EmitStateChanged(m2)
+        })
+        const owner2 = self.Clone()
+        const m3 = m.Clone()
+        discard c.OnStopped(fn() void capture($owner2, $m3) {
+            owner2.EmitStateChanged(m3)
+        })
+        self.Controllers().Set(m.IdValue(), c.Clone())
+        return c
+    }
+
+    fn Existing(self, m Machine) MachineController {
+        return values.ValueOr<MachineController>(self.Controllers().Get(m.IdValue()), NoMachineController()) if self.Controllers().Has(m.IdValue()) else NoMachineController()
+    }
+
+    fn StateOf(self, m Machine) MachineState {
+        const c = self.Existing(m)
+        return c.State() if !c.IsNull() else MachineState.Off
+    }
+
+    fn ReconnectAll(self) void {
+        for m in self.Store().Items().Items() {
+            self.Controller(m).Reconnect()
+        }
+    }
+
+    fn LoadOsdb(self) OsDatabase {
+        if self.OsdbReady() return self.Osdb()
+        const dirs = cells.Join(fieldMark(), self.Host().EffectiveOsinfoDirs())
+        const packed = fibers.InWorker<String>(fn() String capture($dirs) {
+            const found = NewOsDatabase()
+            found.LoadDirs(cells.Split(dirs, fieldMark(), 0))
+            found.Packed()
+        })
+        const result = NewOsDatabase()
+        result.Unpack(packed)
+        self.SetOsdb(if result.Entries().Size() > 0 { result } else { NoOsDatabase() })
+        self.SetOsdbReady(true)
+        return self.Osdb()
+    }
+
+    fn RefreshThumbnail(self, m Machine) void {
+        const c = self.Existing(m)
+        if c.IsNull() || c.State() != MachineState.Running return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = c.Screendump(m.ScreenshotPath()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            if got {
+                self.EmitThumbnailChanged(m)
+            }
+            break
+        }
+    }
+
+    fn Forget(self, m Machine) void {
+        discard self.Controllers().Unset(m.IdValue())
+    }
+}
+
+fn NoMachineManager() MachineManager { MachineManager { cell = cells.NullCell<machineManagerData>() } }
+
+fn machineManagerFields() machineManagerData {
+
+    machineManagerData {
+        controllers = cells.TextMap<MachineController>(fn(value MachineController) MachineController { value.Clone() })
+        backends = cells.TextMap<MachineBackend>(fn(value MachineBackend) MachineBackend { value.Clone() })
+        host = NoHostConfig()
+        store = NoMachineStore()
+        backend = NoMachineBackend()
+        limits = NoHostLimits()
+        osdb = NoOsDatabase()
+        osdbReady = false
+        stateChangedEvent = cells.NewSignal<Machine>()
+        thumbnailChangedEvent = cells.NewSignal<Machine>()
+        controllerFailedEvent = cells.NewSignal<machineManagerControllerFailed>()
+    }
+}
+
+fn freshMachineManager() MachineManager {
+
+    MachineManager { cell = cells.NewCell(machineManagerFields()) }
+}
+
+fn NewMachineManager(host HostConfig) MachineManager {
+    const made = freshMachineManager()
+    made.SetHost(host.Clone())
+    made.SetStore(NewMachineStore(host.StorageDir()))
+    made.SetBackend(Choose(host))
+    made.Backends().Set(made.Backend().IdValue(), made.Backend())
+    made.SetLimits(HostLimitsRead())
+    made
+}

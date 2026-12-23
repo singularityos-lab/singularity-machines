@@ -1,0 +1,1339 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.remotedesktop
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct handlerData {
+    run fn() void
+}
+
+struct Handler implements cells.Handle<Handler> {
+    cell cells.Cell<handlerData>
+
+    fn Clone(self) Handler { Handler { cell = self.cell.Clone() } }
+
+    fn Same(self, other Handler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data handlerData) void { runHandler(data.run) }) }
+}
+
+fn NoHandler() Handler { Handler { cell = cells.NullCell<handlerData>() } }
+
+fn NewHandler($run fn() void) Handler { Handler { cell = cells.NewCell<handlerData>(handlerData { run = run }) } }
+
+fn runHandler(call fn() void) void { call() }
+
+fn shownDisplay(display Option<remotedesktop.RemoteDisplay>) remotedesktop.RemoteDisplay {
+    match display {
+        Some(known): known.Clone()
+        None: panic("the display was not built")
+    }
+}
+
+struct weakMachinesWindow {
+    native Option<sinty.AppWindow>
+    cell cells.Weak<machinesWindowData>
+
+    fn Clone(self) weakMachinesWindow { weakMachinesWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) MachinesWindow { MachinesWindow { native = self.native cell = self.cell.Get() } }
+}
+
+struct machinesWindowData {
+    app MachinesApp
+    manager MachineManager
+    stack Option<sit.Stack>
+    grid Option<sit.FlowBox>
+    cards cells.Map<String, MachineCard>
+    screenView Option<remotedesktop.RemoteDisplay>
+    displayScroll Option<sit.ScrolledWindow>
+    statusBox Option<sit.Box>
+    spinner Option<sit.Spinner>
+    statusTitle Option<sit.Label>
+    statusDetail Option<sit.Label>
+    statusPrimary Option<sit.Button>
+    statusBack Option<sit.Button>
+    session remotedesktop.VncSession
+    current Machine
+    details DetailsPage
+    snapshots SnapshotsPage
+    addBubble Option<sit.Button>
+    backBubble Option<sit.Button>
+    pauseBubble Option<sit.Button>
+    powerBubble Option<sit.Button>
+    snapshotBubble Option<sit.Button>
+    detailsBubble Option<sit.Button>
+    keysBubble Option<sit.Button>
+    fitBubble Option<sit.Button>
+    fullBubble Option<sit.Button>
+    takeBubble Option<sit.Button>
+    displayBubbles cells.List<sit.WidgetRef>
+    machineActions cells.List<sit.SimpleAction>
+    fitAction Option<sit.SimpleAction>
+    thumbTimer u32
+    lastClipboard String
+    inhibiting bool
+    connectAttempt i32
+}
+
+struct MachinesWindow implements cells.Handle<MachinesWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<machinesWindowData>
+
+    fn Clone(self) MachinesWindow { MachinesWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MachinesWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Weak(self) weakMachinesWindow { weakMachinesWindow { native = self.native cell = self.cell.Weak() } }
+
+    fn App(self) MachinesApp { cells.Read(self.cell, fn(data machinesWindowData) MachinesApp { data.app.Clone() }) }
+
+    fn SetApp(self, value MachinesApp) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Manager(self) MachineManager { cells.Read(self.cell, fn(data machinesWindowData) MachineManager { data.manager.Clone() }) }
+
+    fn SetManager(self, value MachineManager) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.manager = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data machinesWindowData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Grid(self) sit.FlowBox { cells.Read(self.cell, fn(data machinesWindowData) sit.FlowBox { values.Must(data.grid) }) }
+
+    fn SetGrid(self, value sit.FlowBox) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.grid = .Some(value) }) }
+
+    fn Cards(self) cells.Map<String, MachineCard> { cells.Read(self.cell, fn(data machinesWindowData) cells.Map<String, MachineCard> { data.cards.Clone() }) }
+
+    fn SetCards(self, value cells.Map<String, MachineCard>) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.cards = value.Clone() }) }
+
+    fn ScreenView(self) remotedesktop.RemoteDisplay { cells.Read(self.cell, fn(data machinesWindowData) remotedesktop.RemoteDisplay { shownDisplay(data.screenView) }) }
+
+    fn SetScreenView(self, value remotedesktop.RemoteDisplay) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.screenView = .Some(value.Clone()) }) }
+
+    fn DisplayScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data machinesWindowData) sit.ScrolledWindow { values.Must(data.displayScroll) }) }
+
+    fn SetDisplayScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.displayScroll = .Some(value) }) }
+
+    fn StatusBox(self) sit.Box { cells.Read(self.cell, fn(data machinesWindowData) sit.Box { values.Must(data.statusBox) }) }
+
+    fn SetStatusBox(self, value sit.Box) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.statusBox = .Some(value) }) }
+
+    fn Spinner(self) sit.Spinner { cells.Read(self.cell, fn(data machinesWindowData) sit.Spinner { values.Must(data.spinner) }) }
+
+    fn SetSpinner(self, value sit.Spinner) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.spinner = .Some(value) }) }
+
+    fn StatusTitle(self) sit.Label { cells.Read(self.cell, fn(data machinesWindowData) sit.Label { values.Must(data.statusTitle) }) }
+
+    fn SetStatusTitle(self, value sit.Label) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.statusTitle = .Some(value) }) }
+
+    fn StatusDetail(self) sit.Label { cells.Read(self.cell, fn(data machinesWindowData) sit.Label { values.Must(data.statusDetail) }) }
+
+    fn SetStatusDetail(self, value sit.Label) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.statusDetail = .Some(value) }) }
+
+    fn StatusPrimary(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.statusPrimary) }) }
+
+    fn SetStatusPrimary(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.statusPrimary = .Some(value) }) }
+
+    fn StatusBack(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.statusBack) }) }
+
+    fn SetStatusBack(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.statusBack = .Some(value) }) }
+
+    fn Session(self) remotedesktop.VncSession { cells.Read(self.cell, fn(data machinesWindowData) remotedesktop.VncSession { data.session.Clone() }) }
+
+    fn SetSession(self, value remotedesktop.VncSession) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Current(self) Machine { cells.Read(self.cell, fn(data machinesWindowData) Machine { data.current.Clone() }) }
+
+    fn SetCurrent(self, value Machine) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.current = value.Clone() }) }
+
+    fn Details(self) DetailsPage { cells.Read(self.cell, fn(data machinesWindowData) DetailsPage { data.details.Clone() }) }
+
+    fn SetDetails(self, value DetailsPage) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.details = value.Clone() }) }
+
+    fn Snapshots(self) SnapshotsPage { cells.Read(self.cell, fn(data machinesWindowData) SnapshotsPage { data.snapshots.Clone() }) }
+
+    fn SetSnapshots(self, value SnapshotsPage) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.snapshots = value.Clone() }) }
+
+    fn AddBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.addBubble) }) }
+
+    fn SetAddBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.addBubble = .Some(value) }) }
+
+    fn BackBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.backBubble) }) }
+
+    fn SetBackBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.backBubble = .Some(value) }) }
+
+    fn PauseBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.pauseBubble) }) }
+
+    fn SetPauseBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.pauseBubble = .Some(value) }) }
+
+    fn PowerBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.powerBubble) }) }
+
+    fn SetPowerBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.powerBubble = .Some(value) }) }
+
+    fn SnapshotBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.snapshotBubble) }) }
+
+    fn SetSnapshotBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.snapshotBubble = .Some(value) }) }
+
+    fn DetailsBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.detailsBubble) }) }
+
+    fn SetDetailsBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.detailsBubble = .Some(value) }) }
+
+    fn KeysBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.keysBubble) }) }
+
+    fn SetKeysBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.keysBubble = .Some(value) }) }
+
+    fn FitBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.fitBubble) }) }
+
+    fn SetFitBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.fitBubble = .Some(value) }) }
+
+    fn FullBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.fullBubble) }) }
+
+    fn SetFullBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.fullBubble = .Some(value) }) }
+
+    fn TakeBubble(self) sit.Button { cells.Read(self.cell, fn(data machinesWindowData) sit.Button { values.Must(data.takeBubble) }) }
+
+    fn SetTakeBubble(self, value sit.Button) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.takeBubble = .Some(value) }) }
+
+    fn DisplayBubbles(self) cells.List<sit.WidgetRef> { cells.Read(self.cell, fn(data machinesWindowData) cells.List<sit.WidgetRef> { data.displayBubbles.Clone() }) }
+
+    fn SetDisplayBubbles(self, value cells.List<sit.WidgetRef>) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.displayBubbles = value.Clone() }) }
+
+    fn MachineActions(self) cells.List<sit.SimpleAction> { cells.Read(self.cell, fn(data machinesWindowData) cells.List<sit.SimpleAction> { data.machineActions.Clone() }) }
+
+    fn SetMachineActions(self, value cells.List<sit.SimpleAction>) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.machineActions = value.Clone() }) }
+
+    fn FitAction(self) sit.SimpleAction { cells.Read(self.cell, fn(data machinesWindowData) sit.SimpleAction { values.Must(data.fitAction) }) }
+
+    fn SetFitAction(self, value sit.SimpleAction) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.fitAction = .Some(value) }) }
+
+    fn ThumbTimer(self) u32 { cells.Read(self.cell, fn(data machinesWindowData) u32 { data.thumbTimer }) }
+
+    fn SetThumbTimer(self, value u32) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.thumbTimer = value }) }
+
+    fn LastClipboard(self) String { cells.Read(self.cell, fn(data machinesWindowData) String { strings.Copy(data.lastClipboard) }) }
+
+    fn SetLastClipboard(self, value String) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.lastClipboard = strings.Copy(value) }) }
+
+    fn Inhibiting(self) bool { cells.Read(self.cell, fn(data machinesWindowData) bool { data.inhibiting }) }
+
+    fn SetInhibiting(self, value bool) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.inhibiting = value }) }
+
+    fn ConnectAttempt(self) i32 { cells.Read(self.cell, fn(data machinesWindowData) i32 { data.connectAttempt }) }
+
+    fn SetConnectAttempt(self, value i32) void { self.cell.Edit(fn(&data machinesWindowData) void capture(value) { data.connectAttempt = value }) }
+
+    fn AddWindowAction(self, name String, handler Handler) void {
+        const a = sit.NewSimpleAction(name, .None)
+        const handler2 = handler.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($handler2) {
+            handler2.Call()
+        }
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
+    }
+
+    fn AddMachineAction(self, name String, handler Handler) void {
+        const a = sit.NewSimpleAction(name, .None)
+        const handler2 = handler.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($handler2) {
+            handler2.Call()
+        }
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
+        self.MachineActions().Add(a)
+    }
+
+    fn BuildWelcome(self) sit.WidgetRef {
+        const wp = sinty.NewWelcomePage("", "", "")
+        wp.SetAppIconName("dev.sinty.machines")
+        wp.SetTitle(Tr("Machines"))
+        wp.SetSubtitle(Tr("Run other operating systems from an installation or disk image."))
+        const owner = self.Clone()
+        wp.AddAction("media-optical", Tr("New Machine"), Tr("Install a system from an ISO image"), fn() void capture($owner) {
+            owner.ChooseSource(false)
+        })
+        const owner2 = self.Clone()
+        wp.AddAction("drive-harddisk", Tr("Import a Disk Image"), Tr("Use a QCOW2, raw, VMDK or VDI disk"), fn() void capture($owner2) {
+            owner2.ChooseSource(true)
+        })
+        return wp.AsWidget()
+    }
+
+    fn BuildGrid(self) sit.WidgetRef {
+        self.SetGrid(sit.NewFlowBox())
+        self.Grid().SetSelectionMode(sit.SelectionMode.None)
+        self.Grid().SetActivateOnSingleClick(true)
+        self.Grid().SetHomogeneous(true)
+        self.Grid().SetMinChildrenPerLine(1)
+        self.Grid().SetMaxChildrenPerLine(5)
+        self.Grid().SetColumnSpacing(20)
+        self.Grid().SetRowSpacing(24)
+        self.Grid().SetValign(sit.Align.Start)
+        self.Grid().SetHalign(sit.Align.Center)
+        self.Grid().SetMarginTop(24)
+        self.Grid().SetMarginBottom(32)
+        self.Grid().SetMarginStart(32)
+        self.Grid().SetMarginEnd(32)
+        const owner = self.Clone()
+        discard self.Grid().OnChildActivated(fn(child sit.FlowBoxChild) void capture($owner) {
+            for card in owner.Cards().Values().Items() {
+                if card.base().Same(child) {
+                    owner.OpenMachine(card.Machine())
+                    return
+                }
+            }
+        })
+        const scroll = sit.NewScrolledWindow()
+        const policy = scroll.GetPolicy()
+        scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        scroll.SetChild(self.Grid())
+        sinty.ApplyViewEdge(scroll)
+        return scroll.AsWidget()
+    }
+
+    fn BuildDisplay(self) sit.WidgetRef {
+        const overlay = sit.NewOverlay()
+        overlay.AddCssClass("machine-stage")
+        self.SetScreenView(remotedesktop.NewRemoteDisplay())
+        self.ScreenView().Native.SetHexpand(true)
+        self.ScreenView().Native.SetVexpand(true)
+        self.SetDisplayScroll(sit.NewScrolledWindow())
+        self.DisplayScroll().SetChild(self.ScreenView())
+        const policy = self.DisplayScroll().GetPolicy()
+        self.DisplayScroll().SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        const policy2 = self.DisplayScroll().GetPolicy()
+        self.DisplayScroll().SetPolicy(policy2.HscrollbarPolicy, sit.PolicyType.Never)
+        overlay.SetChild(self.DisplayScroll())
+        self.SetStatusBox(sit.NewBox(sit.Orientation.Vertical, 12))
+        self.StatusBox().AddCssClass("machine-status")
+        self.StatusBox().SetHalign(sit.Align.Center)
+        self.StatusBox().SetValign(sit.Align.Center)
+        self.SetSpinner(sit.NewSpinner())
+        self.Spinner().SetSizeRequest(32, 32)
+        self.StatusBox().Append(self.Spinner())
+        self.SetStatusTitle(sit.NewLabel(""))
+        self.StatusTitle().AddCssClass("title-3")
+        self.StatusTitle().SetWrap(true)
+        self.StatusTitle().SetJustify(sit.Justification.Center)
+        self.StatusBox().Append(self.StatusTitle())
+        self.SetStatusDetail(sit.NewLabel(""))
+        self.StatusDetail().AddCssClass("dim-label")
+        self.StatusDetail().SetWrap(true)
+        self.StatusDetail().SetMaxWidthChars(48)
+        self.StatusDetail().SetJustify(sit.Justification.Center)
+        self.StatusBox().Append(self.StatusDetail())
+        const buttons = sit.NewBox(sit.Orientation.Horizontal, 12)
+        buttons.SetHalign(sit.Align.Center)
+        buttons.SetMarginTop(8)
+        self.SetStatusBack(sit.NewButtonWithLabel(Tr("Back")))
+        self.StatusBack().AddCssClass("pill")
+        const owner = self.Clone()
+        discard self.StatusBack().OnClicked(fn() void capture($owner) {
+            owner.LeaveDisplay()
+        })
+        buttons.Append(self.StatusBack())
+        self.SetStatusPrimary(sit.NewButtonWithLabel(Tr("Try Again")))
+        self.StatusPrimary().AddCssClass("pill")
+        self.StatusPrimary().AddCssClass("suggested-action")
+        const owner2 = self.Clone()
+        discard self.StatusPrimary().OnClicked(fn() void capture($owner2) {
+            if !owner2.Current().IsNull() {
+                owner2.OpenMachine(owner2.Current())
+            }
+        })
+        buttons.Append(self.StatusPrimary())
+        self.StatusBox().Append(buttons)
+        overlay.AddOverlay(self.StatusBox())
+        return overlay.AsWidget()
+    }
+
+    fn ShowStatus(self, busy bool, title String, detail String, canRetry bool) void {
+        self.StatusBox().SetVisible(true)
+        self.Spinner().SetSpinning(busy)
+        self.Spinner().SetVisible(busy)
+        self.StatusTitle().SetLabel(title)
+        self.StatusDetail().SetLabel(detail)
+        self.StatusPrimary().SetVisible(canRetry)
+    }
+
+    fn ShowPage(self, name String) void {
+        if self.Stack().GetVisibleChildName() == "display" && name != "display" {
+            self.SaveDisplayThumbnail()
+        }
+        self.Stack().SetVisibleChildName(name)
+        const onDisplay = name == "display"
+        self.AddBubble().SetVisible(name == "grid")
+        self.BackBubble().SetVisible(name == "display" || name == "details" || name == "snapshots")
+        self.TakeBubble().SetVisible(name == "snapshots" && !self.Current().IsNull())
+        const st = self.Manager().StateOf(self.Current()) if !self.Current().IsNull() else MachineState.Off
+        for w in self.DisplayBubbles().Items() {
+            w.SetVisible(onDisplay && !self.Current().IsNull())
+        }
+        self.PauseBubble().SetVisible(onDisplay && st.Alive())
+        self.PowerBubble().SetVisible(onDisplay && st.Alive())
+        self.KeysBubble().SetVisible(onDisplay && !self.Session().IsNull() && self.Session().Session().Active())
+        self.FitBubble().SetVisible(onDisplay && !self.Session().IsNull() && self.Session().Session().Active())
+        for a in self.MachineActions().Items() {
+            a.SetEnabled(!self.Current().IsNull() && st.Alive() && onDisplay)
+        }
+        values.Must(values.Must(self.base().Window.AsApplicationWindow()).LookupAction("details")).SetEnabled(!self.Current().IsNull())
+        self.SyncPause()
+        if name == "details" && !self.Current().IsNull() {
+            self.Details().ShowMachine(self.Current())
+        }
+        if name == "snapshots" && !self.Current().IsNull() {
+            self.Snapshots().ShowMachine(self.Current())
+        }
+        if name == "grid" {
+            self.ScheduleThumbnails()
+        }
+        if !onDisplay {
+            self.InhibitShortcuts(false)
+        }
+    }
+
+    fn TearDown(self) void {
+        self.EndSession()
+        if self.ThumbTimer() != 0 {
+            discard sit.RemoveSource(self.ThumbTimer())
+        }
+        self.SetThumbTimer(0)
+    }
+
+    fn PrepareMove(self) Result<void, sinty.MigrationError> {
+        for m in self.Manager().Store().Items().Items() {
+            if self.Manager().StateOf(m).Alive() {
+                return .Err(sinty.MigrationError {
+                    Failure = .Unsupported
+                    Message = i18n.Fill1(Tr("%s is running on this device. Shut it down before moving Machines."), m.Title())
+                })
+            }
+        }
+        .Ok()
+    }
+
+    fn SaveMigration(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("page", appcore.VariantString(self.Stack().GetVisibleChildName()))
+        d.InsertValue("machine", appcore.VariantString(self.Current().IdValue() if !self.Current().IsNull() else ""))
+        return d.End()
+    }
+
+    fn RestoreMigration(self, data appcore.Variant) void {
+        const d = appcore.NewVariantDict(data)
+        const found = d.LookupValue("machine", "s")
+        const id = (found.Clone() if !found.IsNull() else appcore.VariantString("")).GetString()
+        const found2 = d.LookupValue("page", "s")
+        const page = (found2.Clone() if !found2.IsNull() else appcore.VariantString("")).GetString()
+        self.SetCurrent(self.Manager().Store().Find(id) if id != "" else NoMachine())
+        if !self.Current().IsNull() && (page == "details" || page == "snapshots") {
+            self.ShowPage(page)
+        } else {
+            self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+        }
+    }
+
+    fn GoBack(self) void {
+        const page = self.Stack().GetVisibleChildName()
+        if page == "snapshots" {
+            self.ShowPage("details")
+        } else {
+            if page == "details" {
+                if !self.Current().IsNull() && self.Manager().StateOf(self.Current()).Alive() {
+                    self.ShowPage("display")
+                    if self.Session().IsNull() {
+                        self.ConnectDisplay()
+                    }
+                } else {
+                    self.LeaveDisplay()
+                }
+            } else {
+                self.LeaveDisplay()
+            }
+        }
+    }
+
+    fn Rebuild(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.Grid().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.Grid().Remove(values.Must(child))
+        }
+        self.Cards().Clear()
+        for m in self.Manager().Store().Items().Items() {
+            const card = NewMachineCard(m)
+            card.Update(self.Manager().StateOf(m))
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const owner = self.Clone()
+            const card2 = card.Clone()
+            discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner, $card2) {
+                owner.CardMenu(card2, x, y)
+            })
+            card.base().AddController(click)
+            const press = sit.NewGestureLongPress()
+            const owner2 = self.Clone()
+            const card3 = card.Clone()
+            discard press.OnPressed(fn(x f64, y f64) void capture($owner2, $card3) {
+                owner2.CardMenu(card3, x, y)
+            })
+            card.base().AddController(press)
+            self.Cards().Set(m.IdValue(), card.Clone())
+            self.Grid().Append(card.base())
+        }
+        const page = self.Stack().GetVisibleChildName()
+        if page == "welcome" || page == "grid" {
+            self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+        }
+        if !self.Current().IsNull() && !self.Manager().Store().Items().Contains(self.Current()) {
+            self.SetCurrent(NoMachine())
+            if page != "welcome" && page != "grid" {
+                self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+            }
+        }
+    }
+
+    fn OnStateChanged(self, m Machine) void {
+        const st = self.Manager().StateOf(m)
+        if self.Cards().Has(m.IdValue()) {
+            values.ValueOr<MachineCard>(self.Cards().Get(m.IdValue()), NoMachineCard()).Update(st)
+        }
+        if !m.Same(self.Current()) return
+        const page = self.Stack().GetVisibleChildName()
+        if page == "display" {
+            if st == MachineState.Off {
+                self.EndSession()
+                if self.base().Window.IsFullscreen() {
+                    self.base().Window.Unfullscreen()
+                }
+                self.base().AddLiveToast(sinty.NewLiveToast(i18n.Fill1(Tr("%s is off"), m.Title())))
+                self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+                return
+            }
+            self.ShowPage("display")
+        } else {
+            if page == "details" {
+                self.Details().ShowMachine(m)
+            } else {
+                if page == "snapshots" {
+                    self.Snapshots().ShowMachine(m)
+                }
+            }
+        }
+        self.SyncPause()
+    }
+
+    fn SyncPause(self) void {
+        if self.Current().IsNull() return
+        const paused = self.Manager().StateOf(self.Current()) == MachineState.Paused
+        self.PauseBubble().SetIconName("media-playback-start-symbolic" if paused else "media-playback-pause-symbolic")
+        self.PauseBubble().SetTooltipText(Tr("Resume") if paused else Tr("Pause"))
+    }
+
+    fn ScheduleThumbnails(self) void {
+        if self.ThumbTimer() != 0 return
+        const owner2 = self.Clone()
+        self.SetThumbTimer(sit.AddTimeoutSeconds(0, 4, fn() bool capture($owner2) {
+            if !owner2.App().Settings().GetBoolean("live-thumbnails") || owner2.Stack().GetVisibleChildName() != "grid" {
+                owner2.SetThumbTimer(0)
+                return false
+            }
+            for m in owner2.Manager().Store().Items().Items() {
+                const owner = owner2.Clone()
+                const m2 = m.Clone()
+                fibers.Start(fn() void capture($owner, $m2) {
+                    owner.Manager().RefreshThumbnail(m2)
+                })
+            }
+            return true
+        }))
+        for m in self.Manager().Store().Items().Items() {
+            const owner3 = self.Clone()
+            const m2 = m.Clone()
+            fibers.Start(fn() void capture($owner3, $m2) {
+                owner3.Manager().RefreshThumbnail(m2)
+            })
+        }
+    }
+
+    fn CardMenu(self, card MachineCard, x f64, y f64) void {
+        const m = card.Machine()
+        const st = self.Manager().StateOf(m)
+        const menu = sinty.NewContextMenu(card.base())
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        menu.AddItem(Tr("Open") if st.Alive() else Tr("Start"), "media-playback-start-symbolic", fn() void capture($owner, $m2) {
+            owner.OpenMachine(m2)
+        })
+        if st == MachineState.Running {
+            const owner2 = self.Clone()
+            const m3 = m.Clone()
+            menu.AddItem(Tr("Pause"), "media-playback-pause-symbolic", fn() void capture($owner2, $m3) {
+                owner2.Control(m3, "pause")
+            })
+        }
+        if st == MachineState.Paused {
+            const owner2 = self.Clone()
+            const m3 = m.Clone()
+            menu.AddItem(Tr("Resume"), "media-playback-start-symbolic", fn() void capture($owner2, $m3) {
+                owner2.Control(m3, "resume")
+            })
+        }
+        if st.Alive() {
+            const owner2 = self.Clone()
+            const m3 = m.Clone()
+            menu.AddItem(Tr("Shut Down"), "system-shutdown-symbolic", fn() void capture($owner2, $m3) {
+                owner2.Control(m3, "shutdown")
+            })
+            const owner3 = self.Clone()
+            const m4 = m.Clone()
+            menu.AddItem(Tr("Force Off"), "process-stop-symbolic", fn() void capture($owner3, $m4) {
+                owner3.Control(m4, "force-off")
+            })
+        }
+        const owner2 = self.Clone()
+        const m3 = m.Clone()
+        menu.AddItem(Tr("Details"), "document-properties-symbolic", fn() void capture($owner2, $m3) {
+            owner2.SetCurrent(m3.Clone())
+            owner2.OpenDetails()
+        })
+        menu.AddSeparator()
+        const owner3 = self.Clone()
+        const m4 = m.Clone()
+        menu.AddStyledItem(Tr("Delete"), "user-trash-symbolic", "destructive", fn() void capture($owner3, $m4) {
+            owner3.ConfirmDelete(m4)
+        })
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn Report(self, title String, e values.Fault) void {
+        const dlg = sinty.NewMessageDialog(self.base().Window, title, "dialog-error", e.Message, "")
+        dlg.Dialog.Window.SetModal(true)
+        dlg.Present()
+    }
+
+    fn Control(self, m Machine, what String) void {
+        const c = self.Manager().Controller(m)
+        if what == "shutdown" || what == "force-off" {
+            const owner = self.Clone()
+            const m2 = m.Clone()
+            fibers.Start(fn() void capture($owner, $m2) {
+                owner.Manager().RefreshThumbnail(m2)
+            })
+        }
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        const what2 = strings.Copy(what)
+        const m2 = m.Clone()
+        fibers.Start(fn() void capture($owner, $c2, $what2, $m2) {
+            const outcome = owner.ControlAsync(c2, what2)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.Report(i18n.Fill1(Tr("Could Not Change %s"), m2.Title()), e)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ControlAsync(self, c MachineController, what String) Result<bool, values.Fault> {
+        if what == "pause" {
+            const done = c.Pause() else fault { return .Err(fault) }
+            discard done
+        }
+        if what == "resume" {
+            const done = c.Resume() else fault { return .Err(fault) }
+            discard done
+        }
+        if what == "shutdown" {
+            const done = c.Shutdown() else fault { return .Err(fault) }
+            discard done
+        }
+        if what == "force-off" {
+            const done = c.ForceOff() else fault { return .Err(fault) }
+            discard done
+        }
+        if what == "reset" {
+            const done = c.Reset() else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn RunPower(self, what String) void {
+        if !self.Current().IsNull() {
+            self.Control(self.Current(), what)
+        }
+    }
+
+    fn TogglePause(self) void {
+        if self.Current().IsNull() return
+        const st = self.Manager().StateOf(self.Current())
+        if st == MachineState.Paused {
+            self.Control(self.Current(), "resume")
+        } else {
+            if st == MachineState.Running {
+                self.Control(self.Current(), "pause")
+            }
+        }
+    }
+
+    fn PowerMenu(self, anchor sit.Button) void {
+        if self.Current().IsNull() return
+        const m = self.Current()
+        const menu = sinty.NewContextMenu(anchor)
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        menu.AddItem(Tr("Shut Down"), "system-shutdown-symbolic", fn() void capture($owner, $m2) {
+            owner.Control(m2, "shutdown")
+        })
+        const owner2 = self.Clone()
+        const m3 = m.Clone()
+        menu.AddItem(Tr("Restart"), "view-refresh-symbolic", fn() void capture($owner2, $m3) {
+            owner2.Control(m3, "reset")
+        })
+        menu.AddSeparator()
+        const owner3 = self.Clone()
+        const m4 = m.Clone()
+        menu.AddStyledItem(Tr("Force Off"), "process-stop-symbolic", "destructive", fn() void capture($owner3, $m4) {
+            owner3.Control(m4, "force-off")
+        })
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn KeysMenu(self, anchor sit.Button) void {
+        if self.Session().IsNull() return
+        const s = self.Session()
+        const menu = sinty.NewContextMenu(anchor)
+        menu.AddItem("Ctrl+Alt+Del", "", fn() void capture(s) {
+            s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
+        })
+        menu.AddItem("Ctrl+Alt+Backspace", "", fn() void capture(s) {
+            s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
+        })
+        for i in range(1, 3 + 1, 1) {
+            const key = values.SubU32(values.AddU32(sit.KeyF1(), values.UintOfI32(i)), 1)
+            menu.AddItem("Ctrl+Alt+F" + format.I32(i), "", fn() void capture(s, key) {
+                s.Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), key])
+            })
+        }
+        menu.AddItem(Tr("Super"), "", fn() void capture(s) {
+            s.Session().SendCombo([sit.KeySuper_L()])
+        })
+        menu.AddItem(Tr("Print Screen"), "", fn() void capture(s) {
+            s.Session().SendCombo([sit.KeyPrint()])
+        })
+        discard menu.Popover.OnClosed(fn() void capture(menu) {
+            discard sit.AddIdle(200, fn() bool capture(menu) {
+                menu.Popover.Unparent()
+                return false
+            })
+        })
+        menu.Popup()
+    }
+
+    fn ToggleFit(self) void {
+        self.ScreenView().SetFit(!self.ScreenView().Fit())
+        self.FitAction().SetState(appcore.VariantBoolean(self.ScreenView().Fit()).Value())
+        self.FitBubble().SetIconName("zoom-original-symbolic" if self.ScreenView().Fit() else "zoom-fit-best-symbolic")
+        self.FitBubble().SetTooltipText(Tr("Show at Original Size") if self.ScreenView().Fit() else Tr("Fit to Window"))
+        const policy = self.DisplayScroll().GetPolicy()
+        self.DisplayScroll().SetPolicy(sit.PolicyType.Never if self.ScreenView().Fit() else sit.PolicyType.Automatic, policy.VscrollbarPolicy)
+        const policy2 = self.DisplayScroll().GetPolicy()
+        self.DisplayScroll().SetPolicy(policy2.HscrollbarPolicy, sit.PolicyType.Never if self.ScreenView().Fit() else sit.PolicyType.Automatic)
+    }
+
+    fn ToggleFullscreen(self) void {
+        if self.base().Window.IsFullscreen() {
+            self.base().Window.Unfullscreen()
+        } else {
+            if self.Stack().GetVisibleChildName() == "display" {
+                self.base().Window.Fullscreen()
+            }
+        }
+    }
+
+    fn OpenDetails(self) void {
+        if self.Current().IsNull() return
+        self.ShowPage("details")
+    }
+
+    fn OpenMachine(self, m Machine) void {
+        if !self.Session().IsNull() && !self.Current().Same(m) {
+            self.EndSession()
+        }
+        self.SetCurrent(m.Clone())
+        const c = self.Manager().Controller(m)
+        self.ShowPage("display")
+        self.ScreenView().SetFit(true)
+        self.ScreenView().SetResizeRemote(m.ResizeGuest())
+        if c.State().Alive() {
+            if c.State() == MachineState.Paused {
+                self.Control(m, "resume")
+            }
+            if self.Session().IsNull() {
+                self.ConnectDisplay()
+            }
+            return
+        }
+        self.ShowStatus(true, i18n.Fill1(Tr("Starting %s"), m.Title()), m.OsName(), false)
+        const c2 = c.Clone()
+        const owner = self.Clone()
+        const m2 = m.Clone()
+        fibers.Start(fn() void capture($c2, $owner, $m2) {
+            const outcome = c2.Start(.None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                owner.Manager().Store().Put(m2)
+                if owner.Current().Same(m2) && owner.Stack().GetVisibleChildName() == "display" {
+                    owner.ConnectDisplay()
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    if owner.Current().Same(m2) {
+                        owner.ShowStatus(false, Tr("Could Not Start"), e.Message, true)
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ConnectDisplay(self) void {
+        if self.Current().IsNull() return
+        const m = self.Current()
+        const c = self.Manager().Controller(m)
+        const address = c.DisplayAddress()
+        if address.IsNull() {
+            self.ShowStatus(false, i18n.Fill1(Tr("%s is off"), m.Title()), "", true)
+            return
+        }
+        self.EndSession()
+        self.ShowStatus(true, i18n.Fill1(Tr("Connecting to %s"), m.Title()), "", false)
+        const s = remotedesktop.NewVncSessionAt(address, m.Title())
+        self.SetSession(s)
+        const shown = s.Clone()
+        const readyOwner = self.Clone()
+        const readyMachine = m.Clone()
+        discard s.Session().OnReady(fn() void capture($shown, $readyOwner, $readyMachine) {
+            readyOwner.DisplayReady(shown, readyMachine)
+        })
+        const clipOwner = self.Clone()
+        discard s.Session().OnRemoteClipboard(fn(said String) void capture($clipOwner) {
+            clipOwner.SetLastClipboard(said)
+            clipOwner.ScreenView().Native.GetClipboard().SetText(said)
+        })
+        const bellOwner = self.Clone()
+        discard s.Session().OnBell(fn() void capture($bellOwner) { bellOwner.ScreenView().Native.ErrorBell() })
+        const ended = s.Clone()
+        const closedOwner = self.Clone()
+        const closedMachine = m.Clone()
+        discard s.Session().OnClosed(fn(fault values.Fault) void capture($ended, $closedOwner, $closedMachine) {
+            closedOwner.DisplayClosed(ended, closedMachine, fault)
+        })
+        s.Session().Start()
+    }
+
+    fn DisplayReady(self, s remotedesktop.VncSession, m Machine) void {
+        if !self.Session().Same(s) return
+        self.SetConnectAttempt(0)
+        self.StatusBox().SetVisible(false)
+        self.ScreenView().SetSession(s.Session())
+        self.ScreenView().SetResizeRemote(m.ResizeGuest())
+        self.ShowPage("display")
+        discard self.ScreenView().Native.GrabFocus()
+        self.InhibitShortcuts(true)
+        self.PushClipboard()
+    }
+
+    fn DisplayClosed(self, s remotedesktop.VncSession, m Machine, fault values.Fault) void {
+        if !self.Session().Same(s) return
+        self.SetSession(remotedesktop.NoVncSession())
+        self.ScreenView().SetSession(remotedesktop.NoRemoteSession())
+        self.InhibitShortcuts(false)
+        if !self.Current().Same(m) || self.Stack().GetVisibleChildName() != "display" return
+        const alive = self.Manager().StateOf(m).Alive()
+        if !alive return
+        if self.ConnectAttempt() < 20 {
+            self.SetConnectAttempt(self.ConnectAttempt() + 1)
+            const owner = self.Clone()
+            const again = m.Clone()
+            discard sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($owner, $again) {
+                const waiting = owner.Current().Same(again) && owner.Session().IsNull()
+                if waiting && owner.Stack().GetVisibleChildName() == "display" { owner.ConnectDisplay() }
+                false
+            })
+            return
+        }
+        self.ShowStatus(false, Tr("The Display Is Not Available"), fault.Message, true)
+    }
+
+    fn EndSession(self) void {
+        const s = self.Session()
+        self.SetSession(remotedesktop.NoVncSession())
+        self.InhibitShortcuts(false)
+        if s.IsNull() return
+        self.SaveDisplayThumbnail()
+        self.ScreenView().ReleaseAll()
+        self.ScreenView().SetSession(remotedesktop.NoRemoteSession())
+        s.Session().Stop()
+    }
+
+    fn SaveDisplayThumbnail(self) void {
+        if self.Current().IsNull() || self.Session().IsNull() return
+        const texture = self.Session().Session().Texture() else { return }
+        if texture.SaveToPng(self.Current().ScreenshotPath()) && self.Cards().Has(self.Current().IdValue()) {
+            values.ValueOr<MachineCard>(self.Cards().Get(self.Current().IdValue()), NoMachineCard()).Reload()
+        }
+    }
+
+    fn LeaveDisplay(self) void {
+        self.EndSession()
+        if self.base().Window.IsFullscreen() {
+            self.base().Window.Unfullscreen()
+        }
+        self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+    }
+
+    fn InhibitShortcuts(self, on bool) void {
+        const surface = self.base().Window.GetSurface() else { return }
+        const toplevel = surface.AsToplevel() else { return }
+        if on == self.Inhibiting() return
+        self.SetInhibiting(on)
+        if on {
+            toplevel.InhibitSystemShortcuts()
+        } else {
+            toplevel.RestoreSystemShortcuts()
+        }
+    }
+
+    fn PushClipboard(self) void {
+        if self.Session().IsNull() || !self.Session().Session().Active() return
+        const s = self.Session()
+        const owner = self.Clone()
+        self.ScreenView().Native.GetClipboard().ReadText(fn(said String) void capture($owner, $s) {
+            if said == "" || said == owner.LastClipboard() || !owner.Session().Same(s) return
+            owner.SetLastClipboard(said)
+            s.Session().SendClipboard(said)
+        })
+    }
+
+    fn QuickSnapshot(self) void {
+        if self.Current().IsNull() return
+        self.Snapshots().ShowMachine(self.Current())
+        self.Snapshots().Take()
+    }
+
+    fn ConfirmDelete(self, m Machine) void {
+        const dlg = sinty.NewConfirmDialog(self.base().Window, i18n.Fill1(Tr("Delete %s?"), m.Title()), "user-trash-full", Tr("Permanently deletes the machine, its disk and its snapshots."), Tr("Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetModal(true)
+        const m3 = m.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($m3, $owner2) {
+            if r != .Primary return
+            const owner = owner2.Clone()
+            const m2 = m3.Clone()
+            fibers.Start(fn() void capture($owner, $m2) {
+                owner.DeleteMachine(m2)
+            })
+        })
+        dlg.Present()
+    }
+
+    fn DeleteMachine(self, m Machine) void {
+        const c = self.Manager().Controller(m)
+        if self.Current().Same(m) {
+            self.EndSession()
+            self.SetCurrent(NoMachine())
+        }
+        if c.State().Alive() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = c.ForceOff() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            var i = 0
+            while i < 40 && c.State().Alive() {
+                Sleep(100)
+                i += 1
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Manager().BackendFor(m).Destroy(m) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("machines: " + e.Message)
+            }
+            None: {}
+        }
+        self.Manager().Forget(m)
+        self.Manager().Store().Remove(m)
+        self.ShowPage("welcome" if self.Manager().Store().Items().Size() == 0 else "grid")
+    }
+
+    fn ChooseSource(self, disk bool) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(Tr("Import a Disk Image") if disk else Tr("Choose an Installation Image"))
+        const f = sit.NewFileFilter()
+        f.SetName(Tr("Disk Images") if disk else Tr("Installation and Disk Images"))
+        if !disk {
+            f.AddSuffix("iso")
+            f.AddMimeType("application/x-cd-image")
+        }
+        for s in cells.TextsOf(["qcow2", "img", "raw", "vmdk", "vdi", "vhd", "vhdx"]).Items() {
+            f.AddSuffix(s)
+        }
+        const all = sit.NewFileFilter()
+        all.SetName(Tr("All Files"))
+        all.AddPattern("*")
+        dialog.SetFilters([f, all])
+        const owner = self.Clone()
+        dialog.OpenAsync(.Some(self.base().Window), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($owner) {
+            const file = asked.OpenFinish($result) else { return }
+            const owner2 = owner.Clone()
+            fibers.Start(fn() void capture($owner2, $file) { owner2.CreateFrom(file) })
+        })
+    }
+
+    fn CreateFrom(self, path String) void {
+        if !self.Manager().Backend().Available() {
+            self.Report(Tr("Machines Cannot Run Here"), values.NewFault("GLib.IOError.NOT_SUPPORTED", self.Manager().Backend().UnavailableReason()))
+            return
+        }
+        discard self.Manager().LoadOsdb()
+        const detection = Detect(path, self.Manager().Osdb(), self.Manager().Host().Arch(), self.Manager().Limits())
+        const dlg = NewNewMachineDialog(self.App(), self.Manager(), path, detection)
+        dlg.base().Dialog.Window.SetTransientFor(.Some(self.base().Window))
+        dlg.base().Dialog.Window.SetModal(true)
+        const owner = self.Clone()
+        const detection2 = detection.Clone()
+        discard dlg.OnChangeSource(fn() void capture($owner, $detection2) {
+            owner.ChooseSource(detection2.IsDiskImage())
+        })
+        const owner3 = self.Clone()
+        discard dlg.OnCreated(fn(m Machine) void capture($owner3) {
+            const owner2 = owner3.Clone()
+            const m2 = m.Clone()
+            fibers.Start(fn() void capture($owner2, $m2) {
+                owner2.PrepareAndStart(m2)
+            })
+        })
+        dlg.base().Present()
+    }
+
+    fn PrepareAndStart(self, m Machine) void {
+        self.SetCurrent(m.Clone())
+        const c = self.Manager().Controller(m)
+        self.ShowPage("display")
+        self.ShowStatus(true, Tr("Importing the Disk") if m.SourceImage() != "" else i18n.Fill1(Tr("Creating %s"), m.Title()), m.OsName(), false)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Manager().BackendFor(m).Prepare(m, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                if self.Current().Same(m) {
+                    self.ShowStatus(false, Tr("Can't Create the Machine"), e.Message, false)
+                }
+                return
+            }
+            None: {}
+        }
+        if c.State() == MachineState.Off {
+            self.OpenMachine(m)
+        }
+    }
+}
+
+fn NoMachinesWindow() MachinesWindow { MachinesWindow { native = .None cell = cells.NullCell<machinesWindowData>() } }
+
+fn machinesWindowFields() machinesWindowData {
+
+    machinesWindowData {
+        app = NoMachinesApp()
+        manager = NoMachineManager()
+        stack = .None
+        grid = .None
+        cards = cells.TextMap<MachineCard>(fn(value MachineCard) MachineCard { value.Clone() })
+        screenView = .None
+        displayScroll = .None
+        statusBox = .None
+        spinner = .None
+        statusTitle = .None
+        statusDetail = .None
+        statusPrimary = .None
+        statusBack = .None
+        session = remotedesktop.NoVncSession()
+        current = NoMachine()
+        details = NoDetailsPage()
+        snapshots = NoSnapshotsPage()
+        addBubble = .None
+        backBubble = .None
+        pauseBubble = .None
+        powerBubble = .None
+        snapshotBubble = .None
+        detailsBubble = .None
+        keysBubble = .None
+        fitBubble = .None
+        fullBubble = .None
+        takeBubble = .None
+        displayBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        machineActions = cells.NewList<sit.SimpleAction>(fn(value sit.SimpleAction) sit.SimpleAction { value }, fn(left sit.SimpleAction, right sit.SimpleAction) bool { false })
+        fitAction = .None
+        thumbTimer = 0
+        lastClipboard = ""
+        inhibiting = false
+        connectAttempt = 0
+    }
+}
+
+fn freshMachinesWindow(app MachinesApp) MachinesWindow {
+    const base = app.Native().NewWindow(Tr("Machines"), 1100, 720)
+    MachinesWindow { native = .Some(base) cell = cells.NewCell(machinesWindowFields()) }
+}
+
+fn NewMachinesWindow(app MachinesApp) MachinesWindow {
+    const made = freshMachinesWindow(app)
+    made.SetApp(app.Clone())
+    made.SetManager(app.Manager())
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    const pageMs = sinty.MotionScale(sinty.DurationMs(.Page))
+    made.Stack().SetTransitionDuration(values.MinUint(pageMs, sinty.DurationMs(.Small)) if sinty.MotionReduced() else pageMs)
+    discard made.Stack().AddNamed(made.BuildWelcome(), "welcome")
+    discard made.Stack().AddNamed(made.BuildGrid(), "grid")
+    discard made.Stack().AddNamed(made.BuildDisplay(), "display")
+    made.SetDetails(NewDetailsPage(made, made.Manager()))
+    discard made.Stack().AddNamed(made.Details().base(), "details")
+    made.SetSnapshots(NewSnapshotsPage(made, made.Manager()))
+    discard made.Stack().AddNamed(made.Snapshots().base(), "snapshots")
+    made.base().SetContent(made.Stack())
+    const owner = made.Clone()
+    discard made.Details().OnOpenSnapshots(fn() void capture($owner) {
+        owner.ShowPage("snapshots")
+    })
+    const owner2 = made.Clone()
+    discard made.Details().OnDeleteRequested(fn(m Machine) void capture($owner2) {
+        owner2.ConfirmDelete(m)
+    })
+    const owner3 = made.Clone()
+    made.SetAddBubble(made.base().AddBubbleIcon("list-add-symbolic", Tr("New Machine"), fn() void capture($owner3) {
+        owner3.ChooseSource(false)
+    }))
+    const owner4 = made.Clone()
+    made.SetBackBubble(made.base().AddBubbleIcon("go-previous-symbolic", Tr("Back"), fn() void capture($owner4) {
+        owner4.GoBack()
+    }))
+    const owner5 = made.Clone()
+    made.SetPauseBubble(made.base().AddBubbleIcon("media-playback-pause-symbolic", Tr("Pause"), fn() void capture($owner5) {
+        owner5.TogglePause()
+    }))
+    made.DisplayBubbles().Add(made.PauseBubble().AsWidget())
+    const owner6 = made.Clone()
+    made.SetPowerBubble(made.base().AddBubbleIcon("system-shutdown-symbolic", Tr("Power"), fn() void capture($owner6) {
+        owner6.PowerMenu(owner6.PowerBubble())
+    }))
+    made.DisplayBubbles().Add(made.PowerBubble().AsWidget())
+    const owner7 = made.Clone()
+    made.SetSnapshotBubble(made.base().AddBubbleIcon("document-save-symbolic", Tr("Take a Snapshot"), fn() void capture($owner7) {
+        owner7.QuickSnapshot()
+    }))
+    made.DisplayBubbles().Add(made.SnapshotBubble().AsWidget())
+    const owner8 = made.Clone()
+    made.SetKeysBubble(made.base().AddBubbleIcon("input-keyboard-symbolic", Tr("Send Keys"), fn() void capture($owner8) {
+        owner8.KeysMenu(owner8.KeysBubble())
+    }))
+    made.DisplayBubbles().Add(made.KeysBubble().AsWidget())
+    const owner9 = made.Clone()
+    made.SetFitBubble(made.base().AddBubbleIcon("zoom-original-symbolic", Tr("Show at Original Size"), fn() void capture($owner9) {
+        owner9.ToggleFit()
+    }))
+    made.DisplayBubbles().Add(made.FitBubble().AsWidget())
+    const owner10 = made.Clone()
+    made.SetFullBubble(made.base().AddBubbleIcon("view-fullscreen-symbolic", Tr("Fullscreen"), fn() void capture($owner10) {
+        owner10.ToggleFullscreen()
+    }))
+    made.DisplayBubbles().Add(made.FullBubble().AsWidget())
+    const owner11 = made.Clone()
+    made.SetDetailsBubble(made.base().AddBubbleIcon("document-properties-symbolic", Tr("Machine Details"), fn() void capture($owner11) {
+        owner11.OpenDetails()
+    }))
+    made.DisplayBubbles().Add(made.DetailsBubble().AsWidget())
+    const takeOwner = made.Clone()
+    made.SetTakeBubble(made.base().AddBubbleSuggestedAction(Tr("Take Snapshot"), fn() void capture($takeOwner) {
+        takeOwner.Snapshots().Take()
+    }))
+    const owner12 = made.Clone()
+    discard made.base().Window.OnNotify("fullscreened", fn() void capture($owner12) {
+        owner12.FullBubble().SetIconName("view-restore-symbolic" if owner12.base().Window.IsFullscreen() else "view-fullscreen-symbolic")
+        owner12.FullBubble().SetTooltipText(Tr("Leave Fullscreen") if owner12.base().Window.IsFullscreen() else Tr("Fullscreen"))
+    })
+    const owner13 = made.Clone()
+    discard made.base().Window.OnNotify("is-active", fn() void capture($owner13) {
+        if owner13.base().Window.IsActive() {
+            owner13.PushClipboard()
+        } else {
+            owner13.ScreenView().ReleaseAll()
+        }
+    })
+    const owner14 = made.Clone()
+    discard made.ScreenView().Native.GetClipboard().OnChanged(fn() void capture($owner14) {
+        if !owner14.ScreenView().Native.GetClipboard().IsLocal() {
+            owner14.PushClipboard()
+        }
+    })
+    const owner15 = made.Clone()
+    made.AddWindowAction("new", NewHandler(fn() void capture($owner15) {
+        owner15.ChooseSource(false)
+    }))
+    const owner16 = made.Clone()
+    made.AddWindowAction("close", NewHandler(fn() void capture($owner16) {
+        owner16.base().Window.Close()
+    }))
+    const owner17 = made.Clone()
+    made.AddMachineAction("fullscreen", NewHandler(fn() void capture($owner17) {
+        owner17.ToggleFullscreen()
+    }))
+    const owner18 = made.Clone()
+    made.AddMachineAction("pause", NewHandler(fn() void capture($owner18) {
+        owner18.TogglePause()
+    }))
+    const owner19 = made.Clone()
+    made.AddMachineAction("shutdown", NewHandler(fn() void capture($owner19) {
+        owner19.RunPower("shutdown")
+    }))
+    const owner20 = made.Clone()
+    made.AddMachineAction("reset", NewHandler(fn() void capture($owner20) {
+        owner20.RunPower("reset")
+    }))
+    const owner21 = made.Clone()
+    made.AddMachineAction("force-off", NewHandler(fn() void capture($owner21) {
+        owner21.RunPower("force-off")
+    }))
+    const owner22 = made.Clone()
+    made.AddMachineAction("snapshot", NewHandler(fn() void capture($owner22) {
+        owner22.QuickSnapshot()
+    }))
+    const owner23 = made.Clone()
+    made.AddMachineAction("details", NewHandler(fn() void capture($owner23) {
+        owner23.OpenDetails()
+    }))
+    const owner24 = made.Clone()
+    made.AddMachineAction("send-ctrl-alt-del", NewHandler(fn() void capture($owner24) {
+        if !owner24.Session().IsNull() {
+            owner24.Session().Session().SendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
+        }
+    }))
+    made.SetFitAction(sit.NewSimpleActionStateful("fit", .None, appcore.VariantBoolean(true).Value()))
+    const owner25 = made.Clone()
+    const chosen = fn(parameter appcore.Variant) void capture($owner25) {
+        owner25.ToggleFit()
+    }
+    discard made.FitAction().OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    values.Must(made.base().Window.AsApplicationWindow()).AddAction(made.FitAction())
+    made.MachineActions().Add(made.FitAction())
+    const owner26 = made.Clone()
+    discard made.Manager().Store().OnChanged(fn() void capture($owner26) { discard owner26.Rebuild() })
+    const owner27 = made.Clone()
+    discard made.Manager().OnStateChanged(fn(value1 Machine) void capture($owner27) { discard owner27.OnStateChanged(value1) })
+    const owner28 = made.Clone()
+    discard made.Manager().OnThumbnailChanged(fn(m Machine) void capture($owner28) {
+        if owner28.Cards().Has(m.IdValue()) {
+            values.ValueOr<MachineCard>(owner28.Cards().Get(m.IdValue()), NoMachineCard()).Reload()
+        }
+    })
+    const owner29 = made.Clone()
+    discard app.Settings().OnChanged("live-thumbnails", fn(key String) void capture($owner29) {
+        owner29.ScheduleThumbnails()
+    })
+    const owner30 = made.Clone()
+    const app2 = app.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner30, $app2) {
+        owner30.TearDown()
+        if !app2.Settings().GetBoolean("keep-running") {
+            for m in owner30.Manager().Store().Items().Items() {
+                const c = owner30.Manager().Existing(m)
+                if !c.IsNull() && c.State().Alive() {
+                    const c2 = c.Clone()
+                    fibers.Start(fn() void capture($c2) {
+                        discard c2.Shutdown()
+                    })
+                }
+            }
+        }
+        return false
+    })
+    made.Rebuild()
+    made.ScheduleThumbnails()
+    const owner31 = made.Clone()
+    fibers.Start(fn() void capture($owner31) {
+        discard owner31.Manager().LoadOsdb()
+    })
+    made
+}

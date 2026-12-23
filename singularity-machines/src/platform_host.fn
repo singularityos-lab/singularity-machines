@@ -1,0 +1,88 @@
+package main
+
+import texts
+
+extern c fn buildSysconfdir() *const u8 as machines_sysconfdir
+extern c fn buildDatadir() *const u8 as machines_datadir
+extern c fn buildBackend() *const u8 as machines_default_backend
+extern c fn buildQemu() *const u8 as machines_default_qemu
+extern c fn buildFirmwareDirs() *const u8 as machines_firmware_dirs
+extern c fn buildOsinfoDirs() *const u8 as machines_osinfo_dirs
+extern c fn buildLibvirt() i32 as machines_has_libvirt
+extern c fn hostArchitecture() *const u8 as machines_architecture
+extern c fn accessPath(path CString, mode i32) i32 as machines_access
+extern c fn terminateProcess(pid i32) i32 as machines_terminate
+extern c fn loopbackPortFree(port u16) i32 as machines_port_free
+extern c fn makeDirectory(path CString, mode u32) i32 as machines_make_directory
+
+fn constantText(value *const u8) String {
+    // SAFETY: the native side returns terminated constant text.
+    unsafe { return texts.TextFromPointer(value) }
+}
+
+fn Sysconfdir() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildSysconfdir()) }
+}
+
+fn Datadir() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildDatadir()) }
+}
+
+fn DefaultBackend() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildBackend()) }
+}
+
+fn DefaultQemu() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildQemu()) }
+}
+
+fn DefaultFirmwareDirs() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildFirmwareDirs()) }
+}
+
+fn DefaultOsinfoDirs() String {
+    // SAFETY: the function only returns constant text.
+    unsafe { return constantText(buildOsinfoDirs()) }
+}
+
+/// Reports whether the program was built to drive libvirt.
+fn hasLibvirt() bool {
+    // SAFETY: the function only returns a constant.
+    unsafe { return buildLibvirt() != 0 }
+}
+
+/// The architecture the kernel reports, as it writes it.
+fn machineArchitecture() String {
+    // SAFETY: the function returns text that lives as long as the program.
+    unsafe { return constantText(hostArchitecture()) }
+}
+
+/// Reports whether this user can read and write a path.
+fn canReadWrite(path String) bool {
+    // SAFETY: the path is a terminated text for the whole call.
+    unsafe { return accessPath(path, 6) == 0 }
+}
+
+/// Asks a process to end.
+fn terminate(pid i32) void {
+    // SAFETY: the function only sends a signal to another process.
+    unsafe { discard terminateProcess(pid) }
+}
+
+/// Reports whether a port of this computer can be taken now.
+fn portIsFree(port i32) bool {
+    const number = u16.From(port) else { return false }
+    // SAFETY: the socket is closed before the call returns.
+    unsafe { return loopbackPortFree(number) != 0 }
+}
+
+/// Makes one folder; false when it cannot be made or is there already.
+fn makeFolder(path String, mode u32) bool {
+    // SAFETY: the path is a terminated text for the whole call.
+    unsafe { return makeDirectory(path, mode) == 0 }
+}

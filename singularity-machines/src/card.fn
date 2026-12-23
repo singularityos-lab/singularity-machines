@@ -1,0 +1,244 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct thumbnailData {
+    texture Option<sit.Texture>
+    thumbWidth i32
+    thumbHeight i32
+}
+
+struct Thumbnail implements cells.Handle<Thumbnail> {
+    base sit.WidgetRef
+    cell cells.Cell<thumbnailData>
+
+    fn Clone(self) Thumbnail { Thumbnail { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other Thumbnail) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Texture(self) Option<sit.Texture> { cells.Read(self.cell, fn(data thumbnailData) Option<sit.Texture> { data.texture }) }
+
+    fn SetTexture(self, value Option<sit.Texture>) void { self.cell.Edit(fn(&data thumbnailData) void capture(value) { data.texture = value }) }
+
+    fn ThumbWidth(self) i32 { cells.Read(self.cell, fn(data thumbnailData) i32 { data.thumbWidth }) }
+
+    fn SetThumbWidth(self, value i32) void { self.cell.Edit(fn(&data thumbnailData) void capture(value) { data.thumbWidth = value }) }
+
+    fn ThumbHeight(self) i32 { cells.Read(self.cell, fn(data thumbnailData) i32 { data.thumbHeight }) }
+
+    fn SetThumbHeight(self, value i32) void { self.cell.Edit(fn(&data thumbnailData) void capture(value) { data.thumbHeight = value }) }
+
+    fn Load(self, path String) bool {
+        var failure Option<values.Fault> = .None
+        while true {
+            var chosen Option<sit.Texture> = .None
+            if values.IsRegularFile(path) {
+                const got = appcore.ReadTexture(path) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                chosen = .Some(got)
+            } else {
+                chosen = .None
+            }
+            self.SetTexture(chosen)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetTexture(.None)
+            }
+            None: {}
+        }
+        self.base.QueueDraw()
+        return !self.Texture().IsNone()
+    }
+
+    fn draw(self, snapshot sit.Snapshot, across i32, down i32) void {
+        const texture = self.Texture() else { return }
+        const w = f64.From(across)
+        const h = f64.From(down)
+        const scale = numeric.Max(w / f64.From(texture.GetWidth()), h / f64.From(texture.GetHeight()))
+        const dw = f64.From(texture.GetWidth()) * scale
+        const dh = f64.From(texture.GetHeight()) * scale
+        snapshot.AppendScaledTexture(texture, sit.CanvasFilter.Good, (w - dw) / 2.0, (h - dh) / 2.0, dw, dh)
+    }
+}
+
+fn NoThumbnail() Thumbnail { Thumbnail { base = sit.NoWidget() cell = cells.NullCell<thumbnailData>() } }
+
+fn thumbnailFields() thumbnailData {
+
+    thumbnailData {
+        texture = .None
+        thumbWidth = 0
+        thumbHeight = 0
+    }
+}
+
+fn NewThumbnail(w i32, h i32) Thumbnail {
+    const widget = sit.NewCustomWidget("widget")
+    const made = Thumbnail { base = widget.AsWidget() cell = cells.NewCell(thumbnailFields()) }
+    made.SetThumbWidth(w)
+    made.SetThumbHeight(h)
+    widget.OnMeasure(fn(orientation sit.Orientation, extent i32) sit.CustomMeasure capture(w, h) {
+        discard extent
+        const size = if orientation == .Horizontal { w } else { h }
+        sit.CustomMeasure { Minimum = size Natural = size MinimumBaseline = -1 NaturalBaseline = -1 }
+    })
+    const drawn = made.Clone()
+    widget.OnDraw(fn(snapshot sit.Snapshot, across i32, down i32) void capture($drawn) { drawn.draw(snapshot, across, down) })
+    made
+}
+
+struct machineCardData {
+    thumb Option<sit.Overlay>
+    picture Thumbnail
+    placeholder Option<sit.Image>
+    badge Option<sit.Label>
+    caption Option<sit.Label>
+    machine Machine
+}
+
+struct MachineCard implements cells.Handle<MachineCard> {
+    native Option<sit.FlowBoxChild>
+    cell cells.Cell<machineCardData>
+
+    fn Clone(self) MachineCard { MachineCard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MachineCard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.FlowBoxChild { values.Must(self.native) }
+
+    fn Thumb(self) sit.Overlay { cells.Read(self.cell, fn(data machineCardData) sit.Overlay { values.Must(data.thumb) }) }
+
+    fn SetThumb(self, value sit.Overlay) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.thumb = .Some(value) }) }
+
+    fn Picture(self) Thumbnail { cells.Read(self.cell, fn(data machineCardData) Thumbnail { data.picture.Clone() }) }
+
+    fn SetPicture(self, value Thumbnail) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.picture = value.Clone() }) }
+
+    fn Placeholder(self) sit.Image { cells.Read(self.cell, fn(data machineCardData) sit.Image { values.Must(data.placeholder) }) }
+
+    fn SetPlaceholder(self, value sit.Image) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.placeholder = .Some(value) }) }
+
+    fn Badge(self) sit.Label { cells.Read(self.cell, fn(data machineCardData) sit.Label { values.Must(data.badge) }) }
+
+    fn SetBadge(self, value sit.Label) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.badge = .Some(value) }) }
+
+    fn Caption(self) sit.Label { cells.Read(self.cell, fn(data machineCardData) sit.Label { values.Must(data.caption) }) }
+
+    fn SetCaption(self, value sit.Label) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.caption = .Some(value) }) }
+
+    fn Machine(self) Machine { cells.Read(self.cell, fn(data machineCardData) Machine { data.machine.Clone() }) }
+
+    fn SetMachine(self, value Machine) void { self.cell.Edit(fn(&data machineCardData) void capture(value) { data.machine = value.Clone() }) }
+
+    fn Reload(self) void {
+        self.Placeholder().SetVisible(!self.Picture().Load(self.Machine().ScreenshotPath()))
+    }
+
+    fn Resources(self) String {
+        const mem = i18n.Fill1(Tr("%d GiB"), format.I32(self.Machine().MemoryMib() / 1024)) if self.Machine().MemoryMib() % 1024 == 0 else i18n.Fill1(Tr("%.1f GiB"), values.Fixed(f64.From(self.Machine().MemoryMib()) / 1024.0, 1))
+        return mem + ", " + i18n.Fill1(i18n.TrNIn("singularity-machines", "%d processor", "%d processors", self.Machine().Cpus()), format.I32(self.Machine().Cpus()))
+    }
+
+    fn Update(self, stateValue MachineState) void {
+        self.Badge().SetLabel(stateValue.Label())
+        self.Badge().RemoveCssClass("running")
+        self.Badge().RemoveCssClass("paused")
+        if stateValue == MachineState.Running {
+            self.Badge().AddCssClass("running")
+        } else {
+            if stateValue == MachineState.Paused {
+                self.Badge().AddCssClass("paused")
+            }
+        }
+        if stateValue.Alive() {
+            self.Thumb().RemoveCssClass("off")
+        } else {
+            self.Thumb().AddCssClass("off")
+        }
+        const os = self.Machine().OsName() if self.Machine().OsName() != "" else Tr("Unknown system")
+        self.Caption().SetLabel(strings.Copy(os) if self.Machine().OsName() != "" && self.Machine().OsName() != self.Machine().Title() else self.Resources())
+        self.base().UpdateProperty(sit.AccessibleProperty.Description, sit.AccessibleString(os + ", " + stateValue.Label()))
+    }
+}
+
+fn NoMachineCard() MachineCard { MachineCard { native = .None cell = cells.NullCell<machineCardData>() } }
+
+fn machineCardFields() machineCardData {
+
+    machineCardData {
+        thumb = .None
+        picture = NoThumbnail()
+        placeholder = .None
+        badge = .None
+        caption = .None
+        machine = NoMachine()
+    }
+}
+
+fn freshMachineCard() MachineCard {
+    const base = sit.NewFlowBoxChild()
+    MachineCard { native = .Some(base) cell = cells.NewCell(machineCardFields()) }
+}
+
+fn NewMachineCard(m Machine) MachineCard {
+    const made = freshMachineCard()
+    made.SetMachine(m.Clone())
+    made.base().AddCssClass("machine-card")
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    made.SetThumb(sit.NewOverlay())
+    made.Thumb().AddCssClass("machine-thumb")
+    made.Thumb().SetOverflow(sit.Overflow.Hidden)
+    made.Thumb().SetSizeRequest(232, 145)
+    made.SetPicture(NewThumbnail(232, 145))
+    made.Picture().base.AddCssClass("machine-picture")
+    made.Thumb().SetChild(made.Picture().base)
+    made.SetPlaceholder(sit.NewImageFromIconName("dev.sinty.machines"))
+    made.Placeholder().SetPixelSize(64)
+    made.Placeholder().SetHalign(sit.Align.Center)
+    made.Placeholder().SetValign(sit.Align.Center)
+    made.Thumb().AddOverlay(made.Placeholder())
+    made.SetBadge(sit.NewLabel(""))
+    made.Badge().AddCssClass("machine-badge")
+    made.Badge().SetHalign(sit.Align.Start)
+    made.Badge().SetValign(sit.Align.End)
+    made.Badge().SetMarginStart(10)
+    made.Badge().SetMarginBottom(10)
+    made.Thumb().AddOverlay(made.Badge())
+    box.Append(made.Thumb())
+    const name = sit.NewLabel(m.Title())
+    name.AddCssClass("machine-name")
+    name.SetHalign(sit.Align.Start)
+    name.SetEllipsize(sit.EllipsizeMode.End)
+    name.SetMaxWidthChars(24)
+    box.Append(name)
+    made.SetCaption(sit.NewLabel(""))
+    made.Caption().AddCssClass("dim-label")
+    made.Caption().AddCssClass("caption")
+    made.Caption().SetHalign(sit.Align.Start)
+    made.Caption().SetEllipsize(sit.EllipsizeMode.End)
+    made.Caption().SetMaxWidthChars(28)
+    box.Append(made.Caption())
+    made.base().SetChild(box)
+    made.Reload()
+    made.Update(MachineState.Off)
+    made
+}

@@ -1,0 +1,200 @@
+package main
+
+import sinty.cells
+import sinty.values
+
+fn writeBytes(path String, content values.Octets) void {
+    const written = values.WriteFile(path, content) else fault { panic(fault.Message) }
+    expect(written)
+}
+
+fn fakeIso(name String, volumeId String) String {
+    const path = values.JoinPath([scratch(), name])
+    const data = values.NewOctets(34816)
+    data.Set(32768, 1)
+    data.Write(32769, values.OctetsOfText("CD001"), 0, 5)
+    data.Write(32808, values.OctetsOfText("                                "), 0, 32)
+    const label = values.OctetsOfText(volumeId)
+    data.Write(32808, label, 0, if label.Size() < 32 { label.Size() } else { 32 })
+    writeBytes(path, data)
+    path
+}
+
+fn sampleLimits() HostLimits {
+    const l = NewHostLimits()
+    l.SetMemoryMib(16384)
+    l.SetCpus(8)
+    l
+}
+
+fn loadDatabase() OsDatabase {
+    const db = NewOsDatabase()
+    db.LoadDirs(cells.TextsOf([values.JoinPath([fixtures(), "osinfo"]), "/nonexistent/osinfo"]))
+    db
+}
+
+test "osinfo parse" {
+    const db = loadDatabase()
+    expect(db.FilesRead() == 3)
+    expect(db.Entries().Size() == 3)
+    const a = db.Find("http://alpinelinux.org/alpinelinux/3.20")
+    expect(!a.IsNull())
+    expect(a.Name() == "Alpine Linux 3.20")
+    expect(a.Vendor() == "Alpine Linux Project")
+    expect(a.ShortId() == "alpinelinux3.20")
+    expect(a.Distro() == "alpinelinux")
+    expect(a.Family() == "linux")
+    expect(a.RecommendedRam() == 805306368)
+    expect(a.MinimumRam() == 134217728)
+    expect(a.RecommendedStorage() == 4294967296)
+    expect(a.RecommendedCpus() == 1)
+    expect(a.Media().Size() == 2)
+    expect(a.Media().At(0).Arch() == "x86_64")
+    expect(!a.Efi())
+}
+
+test "osinfo firmware" {
+    const db = loadDatabase()
+    const w = db.Find("http://microsoft.com/win/11")
+    expect(!w.IsNull())
+    expect(w.Efi())
+    expect(w.BiosUnsupported())
+    expect(w.RecommendedRam() == 4294967296)
+}
+
+test "osinfo match volume" {
+    const db = loadDatabase()
+    var m = db.MatchVolume("alpine-virt 3.20.3 x86_64", "x86_64")
+    expect(!m.IsNull() && m.Version() == "3.20")
+    m = db.MatchVolume("alpine-virt 3.21.0 x86_64", "x86_64")
+    expect(!m.IsNull() && m.Version() == "3.21")
+    expect(db.MatchVolume("alpine-virt 3.20.3 x86_64", "aarch64").IsNull())
+    expect(!db.MatchVolume("alpine-virt 3.20.3 aarch64", "aarch64").IsNull())
+    expect(db.MatchVolume("", "x86_64").IsNull())
+    expect(db.MatchVolume("something else", "x86_64").IsNull())
+}
+
+test "osinfo derives from" {
+    const db = loadDatabase()
+    const b = db.Find("http://alpinelinux.org/alpinelinux/3.21")
+    expect(b.RecommendedRam() == 0)
+    expect(db.ResolvedRam(b) == 805306368)
+    expect(db.ResolvedStorage(b) == 4294967296)
+    expect(db.ResolvedCpus(b) == 1)
+}
+
+test "osinfo latest of distro" {
+    const db = loadDatabase()
+    const l = db.LatestOfDistro("alpinelinux", .None)
+    expect(!l.IsNull() && l.Version() == "3.21")
+    const p = db.LatestOfDistro("alpinelinux", .Some("3.20"))
+    expect(!p.IsNull() && p.Version() == "3.20")
+    expect(db.LatestOfDistro("alpinelinux", .Some("3.24")).IsNull())
+    expect(db.LatestOfDistro("fedora", .None).IsNull())
+    expect(OsDatabaseCompareVersions("3.10", "3.9") > 0)
+    expect(OsDatabaseCompareVersions("3.9", "3.9.0") == 0)
+}
+
+test "osinfo bad xml" {
+    const d = NewOsDatabase()
+    expect(d.LoadXml("<libosinfo><os id='x'><name>X</name></libosinfo>").IsErr())
+    expect(d.Entries().Size() == 0)
+}
+
+test "detect volume id" {
+    const iso = fakeIso("a.iso", "alpine-virt 3.24.2 x86_64")
+    expect(ReadVolumeId(iso) == "alpine-virt 3.24.2 x86_64")
+    const plain = values.JoinPath([scratch(), "b.iso"])
+    writeFile(plain, "short")
+    expect(ReadVolumeId(plain) == "")
+    expect(ReadVolumeId("/nonexistent.iso") == "")
+}
+
+test "detect osinfo media" {
+    const db = loadDatabase()
+    const d = Detect(fakeIso("alpine-virt-3.20.3-x86_64.iso", "alpine-virt 3.20.3 x86_64"), db, "x86_64", sampleLimits())
+    expect(d.Source() == DetectionSource.OsinfoMedia)
+    expect(d.OsId() == "http://alpinelinux.org/alpinelinux/3.20")
+    expect(d.OsName() == "Alpine Linux 3.20")
+    expect(d.MemoryMib() == 768)
+    expect(d.DiskGib() == 4)
+    expect(d.Cpus() == 2)
+    expect(!d.IsDiskImage())
+}
+
+test "detect osinfo closest release" {
+    const db = loadDatabase()
+    const d = Detect(fakeIso("alpine.iso", "alpine-virt 3.24.2 x86_64"), db, "x86_64", sampleLimits())
+    expect(d.Source() == DetectionSource.OsinfoDistro)
+    expect(d.OsId() == "http://alpinelinux.org/alpinelinux/3.21")
+    expect(d.OsName() == "Alpine Linux 3.24.2")
+    expect(d.MemoryMib() == 768)
+}
+
+test "detect windows" {
+    const db = loadDatabase()
+    const d = Detect(fakeIso("Win11_English_x64.iso", "CCCOMA_X64FRE_EN-US_DV9"), db, "x86_64", sampleLimits())
+    expect(d.Source() == DetectionSource.OsinfoMedia)
+    expect(d.Family() == "winnt")
+    expect(d.NeedsEfi())
+    expect(d.PreferEfi())
+    expect(d.MemoryMib() == 4096)
+    expect(d.DiskGib() == 64)
+}
+
+test "detect heuristic" {
+    const path = values.JoinPath([scratch(), "debian-12.5.0-amd64-netinst.iso"])
+    writeFile(path, "no volume descriptor")
+    const d = Detect(path, NoOsDatabase(), "x86_64", sampleLimits())
+    expect(d.Source() == DetectionSource.Heuristic)
+    expect(d.OsName() == "Debian 12.5.0")
+    expect(d.OsId() == "debian")
+    expect(d.MemoryMib() == 2048)
+    const small = NewHostLimits()
+    small.SetMemoryMib(2048)
+    small.SetCpus(1)
+    const c = Detect(path, NoOsDatabase(), "x86_64", small)
+    expect(c.MemoryMib() == 1024)
+    expect(c.Cpus() == 1)
+}
+
+test "detect disk image" {
+    const db = loadDatabase()
+    const path = values.JoinPath([scratch(), "thing.bin"])
+    writeBytes(path, values.OctetsOfInts([81, 70, 73, 251, 0, 0, 0, 3]))
+    const d = Detect(path, db, "x86_64", sampleLimits())
+    expect(d.IsDiskImage())
+    expect(d.VolumeId() == "")
+    expect(d.Source() == DetectionSource.None)
+    expect(LooksLikeDiskImage("/x/fedora.qcow2"))
+    expect(VersionIn("alpine-cloud-disk").IsNone())
+    expect(cells.IsText(VersionIn("debian-12.5.0-amd64"), "12.5.0"))
+    expect(cells.IsText(VersionIn("alpine-virt 3.24.2 x86_64"), "3.24.2"))
+    const img = values.JoinPath([scratch(), "alpine-cloud-disk.qcow2"])
+    writeBytes(img, values.OctetsOfInts([81, 70, 73, 251]))
+    const a = Detect(img, db, "x86_64", sampleLimits())
+    expect(a.IsDiskImage())
+    expect(a.Source() == DetectionSource.OsinfoDistro)
+    expect(a.OsName() == "Alpine Linux")
+    expect(!LooksLikeDiskImage("/nonexistent/fedora.iso"))
+}
+
+test "detect unknown" {
+    const db = loadDatabase()
+    const d = Detect(fakeIso("mystery.iso", "CDROM"), db, "x86_64", sampleLimits())
+    expect(d.Source() == DetectionSource.None)
+    expect(d.OsName() == "")
+    expect(d.MemoryMib() == 2048)
+    expect(d.DiskGib() == 20)
+}
+
+
+test "a packed database comes back whole" {
+    const db = loadDatabase()
+    const copy = NewOsDatabase()
+    copy.Unpack(db.Packed())
+    expect(copy.Entries().Size() == db.Entries().Size())
+    expect(copy.Packed() == db.Packed())
+    const w = copy.Find("http://microsoft.com/win/11")
+    expect(w.Efi() && w.BiosUnsupported())
+}

@@ -1,0 +1,336 @@
+package main
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SharedMode {
+    None
+    Virtiofs
+    Ninep
+}
+
+methods SharedMode {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Virtiofs: 1
+            Ninep: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SharedModeOf(value i32) SharedMode {
+    if value == 1 return SharedMode.Virtiofs
+    if value == 2 return SharedMode.Ninep
+    SharedMode.None
+}
+
+struct runtimePathsData {
+    dir String
+}
+
+struct RuntimePaths implements cells.Handle<RuntimePaths> {
+    cell cells.Cell<runtimePathsData>
+
+    fn Clone(self) RuntimePaths { RuntimePaths { cell = self.cell.Clone() } }
+
+    fn Same(self, other RuntimePaths) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dir(self) String { cells.Read(self.cell, fn(data runtimePathsData) String { strings.Copy(data.dir) }) }
+
+    fn SetDir(self, value String) void { self.cell.Edit(fn(&data runtimePathsData) void capture(value) { data.dir = strings.Copy(value) }) }
+
+    fn Qmp(self) String {
+        return values.JoinPath([self.Dir(), "qmp"])
+    }
+
+    fn Vnc(self) String {
+        return values.JoinPath([self.Dir(), "vnc"])
+    }
+
+    fn Pid(self) String {
+        return values.JoinPath([self.Dir(), "pid"])
+    }
+
+    fn FsSocket(self) String {
+        return values.JoinPath([self.Dir(), "fs"])
+    }
+
+    fn FsPid(self) String {
+        return values.JoinPath([self.Dir(), "fs.pid"])
+    }
+
+    fn TpmSocket(self) String {
+        return values.JoinPath([self.Dir(), "tpm"])
+    }
+
+    fn TpmPid(self) String {
+        return values.JoinPath([self.Dir(), "tpm.pid"])
+    }
+
+    fn Log(self) String {
+        return values.JoinPath([self.Dir(), "log"])
+    }
+
+    fn Fits(self) bool {
+        return cells.Length(self.Qmp()) < 108 && cells.Length(self.Vnc()) < 108 && cells.Length(self.FsSocket()) < 108 && cells.Length(self.TpmSocket()) < 108
+    }
+}
+
+fn NoRuntimePaths() RuntimePaths { RuntimePaths { cell = cells.NullCell<runtimePathsData>() } }
+
+fn runtimePathsFields() runtimePathsData {
+
+    runtimePathsData {
+        dir = ""
+    }
+}
+
+fn freshRuntimePaths() RuntimePaths {
+
+    RuntimePaths { cell = cells.NewCell(runtimePathsFields()) }
+}
+
+fn NewRuntimePaths(dir String) RuntimePaths {
+    const made = freshRuntimePaths()
+    made.SetDir(strings.Copy(dir))
+    made
+}
+
+fn RuntimePathsForMachine(runtimeRoot String, id String) RuntimePaths {
+    return NewRuntimePaths(values.JoinPath([strings.Copy(runtimeRoot), "machines-" + id]))
+}
+
+struct qemuCommandData {
+    binary String
+    arch String
+    kvm bool
+    firmware Firmware
+    shared SharedMode
+    loadvm String
+    daemonize bool
+    clipboardAgent bool
+    tpm bool
+}
+
+struct QemuCommand implements cells.Handle<QemuCommand> {
+    cell cells.Cell<qemuCommandData>
+
+    fn Clone(self) QemuCommand { QemuCommand { cell = self.cell.Clone() } }
+
+    fn Same(self, other QemuCommand) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Binary(self) String { cells.Read(self.cell, fn(data qemuCommandData) String { strings.Copy(data.binary) }) }
+
+    fn SetBinary(self, value String) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.binary = strings.Copy(value) }) }
+
+    fn Arch(self) String { cells.Read(self.cell, fn(data qemuCommandData) String { strings.Copy(data.arch) }) }
+
+    fn SetArch(self, value String) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.arch = strings.Copy(value) }) }
+
+    fn Kvm(self) bool { cells.Read(self.cell, fn(data qemuCommandData) bool { data.kvm }) }
+
+    fn SetKvm(self, value bool) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.kvm = value }) }
+
+    fn Firmware(self) Firmware { cells.Read(self.cell, fn(data qemuCommandData) Firmware { data.firmware.Clone() }) }
+
+    fn SetFirmware(self, value Firmware) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.firmware = value.Clone() }) }
+
+    fn Shared(self) SharedMode { cells.Read(self.cell, fn(data qemuCommandData) SharedMode { data.shared }) }
+
+    fn SetShared(self, value SharedMode) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.shared = value }) }
+
+    fn Loadvm(self) String { cells.Read(self.cell, fn(data qemuCommandData) String { strings.Copy(data.loadvm) }) }
+
+    fn SetLoadvm(self, value String) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.loadvm = strings.Copy(value) }) }
+
+    fn Daemonize(self) bool { cells.Read(self.cell, fn(data qemuCommandData) bool { data.daemonize }) }
+
+    fn SetDaemonize(self, value bool) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.daemonize = value }) }
+
+    fn ClipboardAgent(self) bool { cells.Read(self.cell, fn(data qemuCommandData) bool { data.clipboardAgent }) }
+
+    fn SetClipboardAgent(self, value bool) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.clipboardAgent = value }) }
+
+    fn Tpm(self) bool { cells.Read(self.cell, fn(data qemuCommandData) bool { data.tpm }) }
+
+    fn SetTpm(self, value bool) void { self.cell.Edit(fn(&data qemuCommandData) void capture(value) { data.tpm = value }) }
+
+    fn Build(self, m Machine, rt RuntimePaths) cells.List<String> {
+        var a = cells.TextsOf([self.Binary()])
+        const windows = m.Family() == "winnt"
+        a.Add("-name")
+        a.Add(QemuCommandEscape(m.Title()) + ",process=machines-" + m.IdValue())
+        a.Add("-nodefaults")
+        a.Add("-no-user-config")
+        if self.Arch() == "aarch64" {
+            a.Add("-machine")
+            a.Add("virt")
+        } else {
+            a.Add("-machine")
+            a.Add("q35,vmport=off")
+        }
+        a.Add("-accel")
+        a.Add("kvm" if self.Kvm() else "tcg")
+        a.Add("-cpu")
+        a.Add("host" if self.Kvm() else "max")
+        a.Add("-smp")
+        a.Add(format.I32(m.Cpus()))
+        a.Add("-m")
+        a.Add(format.I32(m.MemoryMib()))
+        if self.Shared() == SharedMode.Virtiofs {
+            a.Add("-object")
+            a.Add("memory-backend-memfd,id=mem,size=" + format.I32(m.MemoryMib()) + "M,share=on")
+            a.Add("-numa")
+            a.Add("node,memdev=mem")
+        }
+        if m.Uefi() && !self.Firmware().IsNull() {
+            a.Add("-drive")
+            a.Add("if=pflash,format=" + self.Firmware().CodeFormat() + ",unit=0,readonly=on,file=" + QemuCommandEscape(self.Firmware().Code()))
+            if self.Firmware().Vars() != "" {
+                a.Add("-drive")
+                a.Add("if=pflash,format=qcow2,unit=1,file=" + QemuCommandEscape(m.VarsPath()))
+            }
+        }
+        a.Add("-display")
+        a.Add("none")
+        a.Add("-vnc")
+        a.Add("unix:" + rt.Vnc())
+        a.Add("-qmp")
+        a.Add("unix:" + rt.Qmp() + ",server=on,wait=off")
+        a.Add("-pidfile")
+        a.Add(rt.Pid())
+        if self.Daemonize() {
+            a.Add("-daemonize")
+        }
+        a.Add("-device")
+        a.Add("VGA,id=video0" if windows else "virtio-vga,id=video0")
+        a.Add("-device")
+        a.Add("qemu-xhci,id=xhci")
+        a.Add("-device")
+        a.Add("usb-tablet,bus=xhci.0,id=tablet")
+        if windows {
+            a.Add("-device")
+            a.Add("usb-kbd,bus=xhci.0,id=keyboard")
+        }
+        const nic = cells.NewWriterWith("user,model=e1000e" if windows else "user,model=virtio-net-pci")
+        for f in m.Forwards().Items() {
+            const parts = cells.Split(f, ":", 0)
+            if parts.Size() == 3 {
+                nic.Append(",hostfwd=tcp:127.0.0.1:" + parts.At(1) + "-:" + parts.At(2))
+            }
+        }
+        a.Add("-nic")
+        a.Add(nic.Text())
+        a.Add("-device")
+        a.Add("virtio-rng-pci")
+        if self.Tpm() {
+            a.Add("-chardev")
+            a.Add("socket,id=tpm0chr,path=" + QemuCommandEscape(rt.TpmSocket()))
+            a.Add("-tpmdev")
+            a.Add("emulator,id=tpm0,chardev=tpm0chr")
+            a.Add("-device")
+            a.Add("tpm-tis-device,tpmdev=tpm0" if self.Arch() == "aarch64" else "tpm-tis,tpmdev=tpm0")
+        }
+        a.Add("-drive")
+        a.Add("file=" + QemuCommandEscape(m.DiskPath()) + ",if=none,id=disk0,format=qcow2,discard=unmap")
+        a.Add("-device")
+        a.Add("ide-hd,drive=disk0,bus=ide.0,bootindex=1" if windows else "virtio-blk-pci,drive=disk0,bootindex=1")
+        if m.InstallMedia() != "" {
+            a.Add("-drive")
+            a.Add("file=" + QemuCommandEscape(m.InstallMedia()) + ",if=none,id=cd0,media=cdrom,readonly=on")
+            a.Add("-device")
+            a.Add("ide-cd,drive=cd0,bus=ide.1,id=cdrom0,bootindex=0")
+        }
+        if self.ClipboardAgent() {
+            a.Add("-device")
+            a.Add("virtio-serial-pci,id=serial0")
+            a.Add("-chardev")
+            a.Add("qemu-vdagent,id=vdagent,clipboard=on")
+            a.Add("-device")
+            a.Add("virtserialport,bus=serial0.0,chardev=vdagent,name=com.redhat.spice.0")
+        }
+        if m.SharedFolder() != "" && self.Shared() == SharedMode.Virtiofs {
+            a.Add("-chardev")
+            a.Add("socket,id=fs0,path=" + QemuCommandEscape(rt.FsSocket()))
+            a.Add("-device")
+            a.Add("vhost-user-fs-pci,chardev=fs0,tag=shared")
+        } else {
+            if m.SharedFolder() != "" && self.Shared() == SharedMode.Ninep {
+                a.Add("-virtfs")
+                a.Add("local,path=" + QemuCommandEscape(m.SharedFolder()) + ",mount_tag=shared,security_model=mapped-xattr,id=fs0")
+            }
+        }
+        if windows {
+            a.Add("-rtc")
+            a.Add("base=localtime")
+        }
+        if self.Loadvm() != "" {
+            a.Add("-loadvm")
+            a.Add(self.Loadvm())
+        }
+        return a.Copy()
+    }
+}
+
+fn NoQemuCommand() QemuCommand { QemuCommand { cell = cells.NullCell<qemuCommandData>() } }
+
+fn qemuCommandFields() qemuCommandData {
+
+    qemuCommandData {
+        binary = "qemu-system-x86_64"
+        arch = "x86_64"
+        kvm = false
+        firmware = NoFirmware()
+        shared = SharedMode.None
+        loadvm = ""
+        daemonize = true
+        clipboardAgent = true
+        tpm = false
+    }
+}
+
+fn freshQemuCommand() QemuCommand {
+
+    QemuCommand { cell = cells.NewCell(qemuCommandFields()) }
+}
+
+fn NewQemuCommand() QemuCommand {
+    const made = freshQemuCommand()
+    made
+}
+
+fn QemuCommandEscape(valueValue String) String {
+    return values.Replaced(valueValue, ",", ",,")
+}
+
+fn QemuCommandVirtiofsdArgs(binary String, socket String, folder String) cells.List<String> {
+    return cells.TextsOf([strings.Copy(binary), "--socket-path=" + socket, "--shared-dir=" + folder, "--sandbox=none", "--cache=auto"])
+}
+
+fn QemuCommandSwtpmArgs(binary String, socket String, stateValue String, pid String) cells.List<String> {
+    return cells.TextsOf([strings.Copy(binary), "socket", "--tpm2", "--tpmstate", "dir=" + stateValue, "--ctrl", "type=unixio,path=" + socket, "--pid", "file=" + pid, "--flags", "startup-clear", "--terminate", "--daemon"])
+}
+
+fn QemuCommandCreateDiskArgs(qemuImg String, path String, gib i32) cells.List<String> {
+    return cells.TextsOf([strings.Copy(qemuImg), "create", "-q", "-f", "qcow2", strings.Copy(path), format.I32(gib) + "G"])
+}
+
+fn QemuCommandImportDiskArgs(qemuImg String, source String, path String) cells.List<String> {
+    return cells.TextsOf([strings.Copy(qemuImg), "convert", "-p", "-O", "qcow2", strings.Copy(source), strings.Copy(path)])
+}
+
+fn QemuCommandVarsArgs(qemuImg String, fw Firmware, path String) cells.List<String> {
+    return cells.TextsOf([strings.Copy(qemuImg), "convert", "-q", "-f", fw.VarsFormat(), "-O", "qcow2", fw.Vars(), strings.Copy(path)])
+}
