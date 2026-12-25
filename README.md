@@ -9,8 +9,7 @@ Machines for the [Singularity Desktop Environment](https://github.com/singularit
 ## Requirements
 
 - [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Foundation](https://github.com/foundation-lang) SDK
-- [sit](https://github.com/singularityos-lab/sit) and [libsinty](https://github.com/singularityos-lab/libsinty), found in `../libsinty-own`
+- The [Foundation SDK](https://github.com/mirkobrombin/foundation), which downloads sit and libsinty from the Foundation registry
 
 ## Build & Install
 

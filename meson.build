@@ -106,6 +106,7 @@ elif foundation_binary == ''
   build_env = environment()
   build_env.prepend('CPATH', headers.replace('-I', '').replace(' ', ':'))
   build_env.prepend('CPATH', meson.current_build_dir())
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-machines', check: true)
   custom_target('singularity-machines',
     output: 'singularity-machines',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-machines',
