@@ -1,0 +1,516 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-machines\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%.1f GiB"
+msgstr "%.1f GiB"
+
+#, c-format
+msgid "%d GiB"
+msgstr "%d GiB"
+
+#, c-format
+msgid "%d processor"
+msgid_plural "%d processors"
+msgstr[0] "%d processore"
+msgstr[1] "%d processori"
+
+#, c-format
+msgid "%d snapshot"
+msgid_plural "%d snapshots"
+msgstr[0] "%d istantanea"
+msgstr[1] "%d istantanee"
+
+#, c-format
+msgid "%s is off"
+msgstr "%s è spenta"
+
+#, c-format
+msgid "%s is running on this device. Shut it down before moving Machines."
+msgstr "%s è accesa su questo dispositivo. Spegnila prima di spostare Macchine."
+
+#, c-format
+msgid "%s was restored"
+msgstr "%s ripristinata"
+
+#, c-format
+msgid "%s, available the next time the machine starts"
+msgstr "%s, disponibile al prossimo avvio della macchina"
+
+#, c-format
+msgid "%s, mount it in the system with: mount -t 9p -o trans=virtio shared /mnt"
+msgstr "%s, montala nel sistema con: mount -t 9p -o trans=virtio shared /mnt"
+
+#, c-format
+msgid "%s, mount it in the system with: mount -t virtiofs shared /mnt"
+msgstr "%s, montala nel sistema con: mount -t virtiofs shared /mnt"
+
+msgid "A running machine with a virtiofs shared folder can't be saved. Shut it down to snapshot the disk."
+msgstr "Una macchina accesa con una cartella condivisa virtiofs non si può salvare. Spegnila per fare un'istantanea del disco."
+
+msgid "Acceleration"
+msgstr "Accelerazione"
+
+msgid "All Files"
+msgstr "Tutti i file"
+
+msgid "Ask the system to change its resolution when the window is resized"
+msgstr "Chiede al sistema di cambiare risoluzione quando la finestra viene ridimensionata"
+
+msgid "BIOS"
+msgstr "BIOS"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Can't Create the Machine"
+msgstr "Impossibile creare la macchina"
+
+msgid "Can't Delete the Snapshot"
+msgstr "Impossibile eliminare l'istantanea"
+
+msgid "Can't Restore the Snapshot"
+msgstr "Impossibile ripristinare l'istantanea"
+
+msgid "Can't Take a Snapshot"
+msgstr "Impossibile creare un'istantanea"
+
+msgid "Changes since the snapshot are lost."
+msgstr "Le modifiche fatte dopo l'istantanea vanno perse."
+
+msgid "Change…"
+msgstr "Cambia…"
+
+msgid "Choose a Folder to Share"
+msgstr "Scegli una cartella da condividere"
+
+msgid "Choose an Installation Image"
+msgstr "Scegli un'immagine di installazione"
+
+msgid "Choose…"
+msgstr "Scegli…"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+#, c-format
+msgid "Connecting to %s"
+msgstr "Connessione a %s"
+
+#, c-format
+msgid "Could Not Change %s"
+msgstr "Impossibile modificare %s"
+
+#, c-format
+msgid "Could Not Connect %s"
+msgstr "Impossibile collegare %s"
+
+#, c-format
+msgid "Could Not Disconnect %s"
+msgstr "Impossibile scollegare %s"
+
+msgid "Could Not Start"
+msgstr "Impossibile avviare"
+
+msgid "Couldn't create the folder for the machine."
+msgstr "Impossibile creare la cartella della macchina."
+
+msgid "Couldn't save the running state of the machine."
+msgstr "Impossibile salvare lo stato in esecuzione della macchina."
+
+msgid "Create"
+msgstr "Crea"
+
+msgid "Create a machine"
+msgstr "Crea una macchina"
+
+#, c-format
+msgid "Creating %s"
+msgstr "Creazione di %s"
+
+msgid "Debug Bridge"
+msgstr "Debug Bridge"
+
+msgid "Delete"
+msgstr "Elimina"
+
+#, c-format
+msgid "Delete %s?"
+msgstr "Eliminare %s?"
+
+msgid "Delete Machine"
+msgstr "Elimina macchina"
+
+msgid "Delete Snapshot"
+msgstr "Elimina istantanea"
+
+msgid "Details"
+msgstr "Dettagli"
+
+msgid "Devices turned on here are unavailable to this computer while the machine uses them."
+msgstr "I dispositivi attivati qui non sono disponibili per questo computer mentre la macchina li usa."
+
+#, c-format
+msgid "Disc label: %s"
+msgstr "Etichetta del disco: %s"
+
+msgid "Disk"
+msgstr "Disco"
+
+msgid "Disk Images"
+msgstr "Immagini disco"
+
+msgid "Disk Size (GiB)"
+msgstr "Dimensione del disco (GiB)"
+
+msgid "Disk and running state"
+msgstr "Disco e stato in esecuzione"
+
+msgid "Disk only"
+msgstr "Solo disco"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "File"
+msgstr "File"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+msgid "Fit to Window"
+msgstr "Adatta alla finestra"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Force Off"
+msgstr "Forza spegnimento"
+
+msgid "Fullscreen"
+msgstr "Schermo intero"
+
+msgid "Guessed from the disc label"
+msgstr "Dedotto dall'etichetta del disco"
+
+msgid "Guessed from the file name"
+msgstr "Dedotto dal nome del file"
+
+msgid "Hardware (KVM)"
+msgstr "Hardware (KVM)"
+
+msgid "Import a Disk Image"
+msgstr "Importa un'immagine disco"
+
+msgid "Importing the Disk"
+msgstr "Importazione del disco"
+
+msgid "Install a system from an ISO image"
+msgstr "Installa un sistema da un'immagine ISO"
+
+msgid "Installation Image"
+msgstr "Immagine di installazione"
+
+msgid "Installation and Disk Images"
+msgstr "Immagini di installazione e di disco"
+
+msgid "Leave Fullscreen"
+msgstr "Esci da schermo intero"
+
+msgid "Machine"
+msgstr "Macchina"
+
+msgid "Machine Details"
+msgstr "Dettagli della macchina"
+
+msgid "Machines"
+msgstr "Macchine"
+
+msgid "Machines Cannot Run Here"
+msgstr "Le macchine non possono funzionare qui"
+
+msgid "Match Window Size"
+msgstr "Adatta alla finestra"
+
+msgid "Memory (GiB)"
+msgstr "Memoria (GiB)"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "New Machine"
+msgstr "Nuova macchina"
+
+msgid "New Machine…"
+msgstr "Nuova macchina…"
+
+msgid "No UEFI firmware on this computer"
+msgstr "Nessun firmware UEFI su questo computer"
+
+msgid "No UEFI firmware. Install OVMF or set FirmwareCode in machines.conf."
+msgstr "Nessun firmware UEFI. Installa OVMF o imposta FirmwareCode in machines.conf."
+
+msgid "No USB devices are connected"
+msgstr "Nessun dispositivo USB collegato"
+
+msgid "No hardware acceleration. The machine runs in slow software emulation."
+msgstr "Nessuna accelerazione hardware. La macchina usa una lenta emulazione software."
+
+msgid "No permission to use this device"
+msgstr "Nessun permesso di usare questo dispositivo"
+
+msgid "Not recognized, generic settings are used"
+msgstr "Non riconosciuto, vengono usate impostazioni generiche"
+
+msgid "Not shared"
+msgstr "Non condivisa"
+
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Pause"
+msgstr "Pausa"
+
+msgid "Pause or Resume"
+msgstr "Metti in pausa o riprendi"
+
+msgid "Paused"
+msgstr "In pausa"
+
+msgid "Permanently deletes the machine, its disk and its snapshots."
+msgstr "Elimina per sempre la macchina, il disco e le istantanee."
+
+msgid "Power"
+msgstr "Alimentazione"
+
+msgid "Preparing"
+msgstr "Preparazione"
+
+msgid "Print Screen"
+msgstr "Stamp"
+
+msgid "Processors"
+msgstr "Processori"
+
+#, c-format
+msgid "QEMU is not installed. Install the package that provides %s."
+msgstr "QEMU non è installato. Installa il pacchetto che fornisce %s."
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Recognized from the disc label"
+msgstr "Riconosciuto dall'etichetta del disco"
+
+msgid "Recognized from the disc label, closest known release"
+msgstr "Riconosciuto dall'etichetta del disco, versione nota più vicina"
+
+msgid "Recognized from the file name"
+msgstr "Riconosciuto dal nome del file"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Remove it once the system is installed on the disk"
+msgstr "Rimuovila quando il sistema è installato sul disco"
+
+msgid "Removes the machine with its disk and snapshots"
+msgstr "Rimuove la macchina con il disco e le istantanee"
+
+msgid "Replaces the current machine state."
+msgstr "Sostituisce lo stato attuale della macchina."
+
+msgid "Resources"
+msgstr "Risorse"
+
+msgid "Restart"
+msgstr "Riavvia"
+
+msgid "Restore"
+msgstr "Ripristina"
+
+#, c-format
+msgid "Restore %s?"
+msgstr "Ripristinare %s?"
+
+msgid "Resume"
+msgstr "Riprendi"
+
+msgid "Run other operating systems from an installation or disk image."
+msgstr "Usa altri sistemi operativi da un'immagine di installazione o di disco."
+
+msgid "Running"
+msgstr "In corso"
+
+msgid "Runs With"
+msgstr "Funziona con"
+
+msgid "Runs with hardware acceleration."
+msgstr "Funziona con l'accelerazione hardware."
+
+msgid "Save the machine as it is and come back to it later"
+msgstr "Salva la macchina così com'è per riprenderla più tardi"
+
+msgid "Save the machine as it is now"
+msgstr "Salva la macchina così com'è ora"
+
+msgid "Saves the disk and, while running, the open state."
+msgstr "Salva il disco e, se la macchina è accesa, lo stato aperto."
+
+msgid "Send Ctrl+Alt+Del"
+msgstr "Invia Ctrl+Alt+Canc"
+
+msgid "Send Keys"
+msgstr "Invia tasti"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Shared Folder"
+msgstr "Cartella condivisa"
+
+msgid "Show at Original Size"
+msgstr "Mostra a dimensioni originali"
+
+msgid "Shut Down"
+msgstr "Spegni"
+
+msgid "Shut the machine down to change memory and processors."
+msgstr "Spegni la macchina per cambiare memoria e processori."
+
+msgid "Shutting Down"
+msgstr "Spegnimento"
+
+msgid "Snapshot of %e %B, %H:%M"
+msgstr "Istantanea del %e %B, %H:%M"
+
+msgid "Snapshot saved"
+msgstr "Istantanea salvata"
+
+msgid "Snapshots"
+msgstr "Istantanee"
+
+#, c-format
+msgid "Snapshots of %s"
+msgstr "Istantanee di %s"
+
+msgid "Software emulation"
+msgstr "Emulazione software"
+
+msgid "Start"
+msgstr "Avvia"
+
+msgid "Start the machine to give it a USB device."
+msgstr "Avvia la macchina per darle un dispositivo USB."
+
+msgid "Start with UEFI instead of a classic BIOS"
+msgstr "Avvia con UEFI invece del BIOS classico"
+
+msgid "Starting"
+msgstr "Avvio"
+
+#, c-format
+msgid "Starting %s"
+msgstr "Avvio di %s"
+
+msgid "State"
+msgstr "Stato"
+
+msgid "Stop Sharing"
+msgstr "Interrompi condivisione"
+
+msgid "Super"
+msgstr "Super"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Take Snapshot"
+msgstr "Crea istantanea"
+
+msgid "Take a Snapshot"
+msgstr "Crea un'istantanea"
+
+#, c-format
+msgid "Taking a snapshot of %s"
+msgstr "Creazione di un'istantanea di %s"
+
+msgid "The Display Is Not Available"
+msgstr "Lo schermo non è disponibile"
+
+msgid "The TPM emulator did not start."
+msgstr "L'emulatore TPM non si è avviato."
+
+#, c-format
+msgid "The command %s failed."
+msgstr "Il comando %s non è riuscito."
+
+#, c-format
+msgid "The installation image %s is missing. Remove it from the machine or put it back."
+msgstr "Manca l'immagine di installazione %s. Rimuovila dalla macchina o rimettila al suo posto."
+
+msgid "The machine did not answer as expected."
+msgstr "La macchina non ha risposto come previsto."
+
+msgid "The machine did not answer."
+msgstr "La macchina non ha risposto."
+
+msgid "The machine is not running."
+msgstr "La macchina non è accesa."
+
+msgid "The machine stopped."
+msgstr "La macchina si è fermata."
+
+msgid "The qemu-img tool is not installed."
+msgstr "Lo strumento qemu-img non è installato."
+
+msgid "The runtime folder path is too long for the control sockets."
+msgstr "Il percorso della cartella di esecuzione è troppo lungo per i socket di controllo."
+
+msgid "The shared folder service did not start."
+msgstr "Il servizio della cartella condivisa non si è avviato."
+
+msgid "This machine needs a TPM, and swtpm is not installed."
+msgstr "Questa macchina richiede un TPM e swtpm non è installato."
+
+msgid "This snapshot was taken while the machine was off. Shut the machine down to restore it."
+msgstr "Questa istantanea è stata creata a macchina spenta. Spegni la macchina per ripristinarla."
+
+msgid "This system only starts with UEFI"
+msgstr "Questo sistema si avvia solo con UEFI"
+
+msgid "Try Again"
+msgstr "Riprova"
+
+msgid "UEFI"
+msgstr "UEFI"
+
+msgid "UEFI Firmware"
+msgstr "Firmware UEFI"
+
+msgid "USB Devices"
+msgstr "Dispositivi USB"
+
+msgid "Unknown System"
+msgstr "Sistema sconosciuto"
+
+msgid "Unknown system"
+msgstr "Sistema sconosciuto"
+
+msgid "Use a QCOW2, raw, VMDK or VDI disk"
+msgstr "Usa un disco QCOW2, raw, VMDK o VDI"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "libvirt is not installed."
+msgstr "libvirt non è installato."

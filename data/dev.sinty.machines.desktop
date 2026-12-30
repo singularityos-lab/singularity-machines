@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Machines
+Name[es]=Máquinas
+Name[it]=Macchine
 Comment=Run other operating systems in virtual machines
+Comment[es]=Usa otros sistemas operativos en máquinas virtuales
+Comment[it]=Usa altri sistemi operativi in macchine virtuali
 Exec=singularity-machines %f
 Icon=dev.sinty.machines
 Terminal=false
@@ -8,10 +12,14 @@ Type=Application
 Categories=System;Emulator;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=virtual;machine;vm;qemu;kvm;iso;boxes;virtualization;
+Keywords[es]=virtual;máquina;vm;qemu;kvm;iso;boxes;virtualización;
+Keywords[it]=virtuale;macchina;vm;qemu;kvm;iso;boxes;virtualizzazione;
 MimeType=application/x-cd-image;application/x-qemu-disk;application/x-raw-disk-image;application/x-virtualbox-vdi;
 StartupWMClass=dev.sinty.machines
 Actions=new-machine;
 
 [Desktop Action new-machine]
 Name=New Machine
+Name[es]=Máquina nueva
+Name[it]=Nuova macchina
 Exec=singularity-machines --new-machine
